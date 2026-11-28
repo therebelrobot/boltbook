@@ -11,6 +11,7 @@
  * it just adds more rows.
  */
 import { deflateSync } from 'node:zlib'
+import { patternCoverPdfBlob } from './pattern-pdf'
 
 const baseUrl = (process.env.BOLTBOOK_URL ?? 'http://127.0.0.1:8080').replace(/\/+$/, '')
 const setupToken = process.env.BOLTBOOK_SETUP_TOKEN ?? ''
@@ -117,6 +118,15 @@ function solidPng(width: number, height: number, [r, g, b]: [number, number, num
     chunk('IDAT', deflateSync(raw)),
     chunk('IEND', new Uint8Array()),
   ])
+}
+
+async function uploadPatternFile(patternId: string, file: File, pageCount: number): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/patterns/${patternId}/file?filename=${encodeURIComponent(file.name)}&pageCount=${pageCount}`, {
+    method: 'POST',
+    headers: { 'x-boltbook-request': '1', cookie, 'content-type': 'application/pdf' },
+    body: await file.arrayBuffer(),
+  })
+  if (!response.ok) throw new Error(`pattern file upload → ${response.status} ${await response.text()}`)
 }
 
 async function uploadPhoto(fabricId: string, png: Buffer): Promise<void> {
@@ -253,6 +263,9 @@ async function main(): Promise<void> {
   ])
 
   const archer = await call<{ id: string }>('/api/patterns', 'POST', { name: 'Archer Button-Up', brand: 'Grainline', number: '1001', format: 'pdf', category: 'tops', sizeMin: '0', sizeMax: '18', difficulty: 'intermediate', triedAndTrue: true, tags: ['shirt', 'tried-and-true'] })
+  // The owned PDF, with its page count and a first-page thumbnail.
+  const archerPdf = patternCoverPdfBlob('Archer Button-Up', 'Grainline Studio', '1001')
+  await uploadPatternFile(archer.id, new File([archerPdf], 'Archer Button-Up.pdf', { type: 'application/pdf' }), 1)
   await call('/api/patterns', 'POST', { name: 'Ginger Jeans', brand: 'Closet Core', format: 'envelope', category: 'bottoms', sizeMin: '0', sizeMax: '20', tags: ['jeans'] })
   await call('/api/patterns', 'POST', { name: 'Hinterland Dress', brand: 'Sew Liberated', format: 'pdf', category: 'dresses', difficulty: 'beginner', tags: ['dress'] })
 

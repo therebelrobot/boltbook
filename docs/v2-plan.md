@@ -195,6 +195,21 @@ complete pattern and a toast. Tests: 11 parser cases plus the CSP; a synthetic e
 client read at **88% confidence** and saved with **2 views**. The first scan's
 `Estimating resolution as 511` console line is a Tesseract core log, not a failure.
 
+**The capture seam (built 2026-11-28, issue #28).** A pattern now starts from **a photo or a PDF**:
+the patterns screen's two primary actions are *Take a photo* and *Choose a PDF*, and both fill the
+**same** review sheet — one suggestion shape (`EnvelopeSuggestion`), two extractors. The photo path is
+the existing local Tesseract reader, and the photo that produced the record is kept as the pattern's
+cover. The PDF path reads the first three pages' **text layer** with the vendored `pdfjs-dist` and
+feeds the same pure parser; the file itself is kept as the pattern's owned PDF, with its page count
+and a client-rendered first-page thumbnail. No new dependency and nothing leaves the box.
+
+The PDF's *artwork* is never read — a pattern chart is drawings, and guessing a view letter off a
+drawing would be worse than an empty field. A PDF with no text layer yields no suggestion and is
+still kept, which is a truthful answer rather than a failure.
+
+The seam is what the **URL import** (v2-plan §19) and the **BYOK parsing** (v2-plan §20) slot
+into: each is a third and fourth caller of one shape, with no client rewrite. Both are still open.
+
 ---
 
 ## 9. Import from Threadloop / Stash Hub — M

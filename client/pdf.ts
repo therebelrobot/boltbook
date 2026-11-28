@@ -48,6 +48,36 @@ export interface PdfInspection {
   thumbnailHeightPx: number
 }
 
+/**
+ * The text of a PDF's first pages, one string per page.
+ *
+ * Read from the text layer only: a pattern chart is drawings, and reading a
+ * view letter off a drawing would be worse than an empty field. A PDF that is a
+ * scan has no text layer and yields nothing — which is a truthful answer, and
+ * the person can still keep the file.
+ */
+export async function extractPdfText(data: ArrayBuffer, maxPages = 3): Promise<string[]> {
+  const { pdf, close } = await openDocument(data)
+  try {
+    const pages: string[] = []
+    for (let pageNumber = 1; pageNumber <= Math.min(pdf.numPages, maxPages); pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber)
+      const content = await page.getTextContent()
+      let text = ''
+      for (const item of content.items) {
+        if (!('str' in item)) continue
+        text += item.str
+        if (item.hasEOL) text += '\n'
+        else if (item.str !== '' && !item.str.endsWith(' ')) text += ' '
+      }
+      pages.push(text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim())
+    }
+    return pages
+  } finally {
+    await close().catch(() => undefined)
+  }
+}
+
 /** Page count and a first-page JPEG, rendered at `thumbnailWidth` CSS pixels. */
 export async function inspectPdf(data: ArrayBuffer, thumbnailWidth = 360): Promise<PdfInspection> {
   const { pdf, close } = await openDocument(data)
