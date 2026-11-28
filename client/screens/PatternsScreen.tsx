@@ -12,7 +12,16 @@ import { PATTERN_FIELDS } from '../fields'
 import { joinMeta } from '../format'
 import { recognizeEnvelope, type OcrWorkerHandle } from '../ocr'
 import { extractPdfText, inspectPdf } from '../pdf'
-import { PDF_PAGES_READ, firstTenableText, pdfCoverage, suggestionFromPdf, type CaptureSource } from '../patternCapture'
+import {
+  PDF_PAGES_READ,
+  firstTenableText,
+  pdfCoverage,
+  suggestionFromPdf,
+  urlCoverage,
+  urlSuggestionToPattern,
+  type CaptureSource,
+} from '../patternCapture'
+import type { UrlPatternSuggestion } from '../../shared/model'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import type { Pattern } from '../../shared/model'
 
@@ -36,8 +45,17 @@ type ScanState =
       confidence: number
       source: CaptureSource
     }
+  | {
+      /** A URL: no preview image, and a suggestion of the URL's own shape. */
+      phase: 'url'
+      url: string
+      suggestion: UrlPatternSuggestion | null
+      isPdf: boolean
+      confidence: number
+    }
 
 type ReviewScan = Extract<ScanState, { phase: 'review' }>
+type UrlScan = Extract<ScanState, { phase: 'url' }>
 
 function ScanPreview({ scan }: { scan: ReviewScan }) {
   return (
@@ -47,6 +65,80 @@ function ScanPreview({ scan }: { scan: ReviewScan }) {
         {scan.source === 'pdf'
           ? 'Read on this device. The PDF stays on your instance.'
           : 'Read on this device. The photo becomes the cover.'}
+      </p>
+    </div>
+  )
+}
+
+/** The URL path (v2-plan §19): a pasted address, read on the server. */
+function UrlSheet({
+  initialUrl,
+  onCancel,
+  onRead,
+}: {
+  initialUrl: string
+  onCancel: () => void
+  onRead: (result: { url: string; isPdf: boolean; suggestion: UrlPatternSuggestion | null }) => void
+}) {
+  const [url, setUrl] = useState(initialUrl)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const read = async (): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await api<{ url: string; isPdf: boolean; suggestion: UrlPatternSuggestion | null }>(
+        `/api/import/url?url=${encodeURIComponent(url)}`,
+      )
+      onRead(result)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not read that address.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title="Read a pattern page" onClose={onCancel}>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        The address is read on your instance. Nothing is saved until you confirm.
+      </p>
+      <label className="field">
+        <span className="label">Pattern page</span>
+        <input
+          type="url"
+          inputMode="url"
+          autoCapitalize="none"
+          placeholder="https://…"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="actions">
+        <button type="button" className="button" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="button" className="button primary" onClick={() => void read()} disabled={busy || url.trim() === ''}>
+          {busy ? 'Reading…' : 'Read it'}
+        </button>
+      </div>
+    </Sheet>
+  )
+}
+
+function UrlDetails({ scan }: { scan: UrlScan }) {
+  const coverage = Math.round(scan.confidence)
+  return (
+    <div className="scan-details">
+      <p className={coverage < 65 ? 'warn-line' : 'muted'}>
+        {scan.isPdf
+          ? 'That address serves a PDF. It will be kept as the pattern’s file.'
+          : `Read ${coverage}% of the form from the page. Check every field before saving.`}
+      </p>
+      <p className="muted small">
+        From <span className="mono">{scan.url}</span>
       </p>
     </div>
   )
@@ -80,10 +172,11 @@ function ScanDetails({ scan }: { scan: ReviewScan }) {
 export function PatternsScreen() {
   const { items, error, reload } = useCollection<Pattern>(PATHS)
   const toast = useToast()
-  const [sheet, setSheet] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | { mode: 'scan' } | null>(
-    null,
-  )
+  const [sheet, setSheet] = useState<
+    { mode: 'create' } | { mode: 'edit'; id: string } | { mode: 'scan' } | { mode: 'url' } | null
+  >(null)
   const [scan, setScan] = useState<ScanState | null>(null)
+  const [urlInput, setUrlInput] = useState('')
   const [scanError, setScanError] = useState<string | null>(null)
   const scanInputRef = useRef<HTMLInputElement>(null)
   const pdfInputRef = useRef<HTMLInputElement>(null)
@@ -106,7 +199,12 @@ export function PatternsScreen() {
   } | null>(null)
 
   const editRecord = sheet?.mode === 'edit' ? (items?.find((item) => item.id === sheet.id) ?? null) : null
-  const record = sheet?.mode === 'scan' && scan?.phase === 'review' ? scan.suggestion : editRecord
+  const record =
+    sheet?.mode === 'scan' && scan?.phase === 'review'
+      ? scan.suggestion
+      : sheet?.mode === 'scan' && scan?.phase === 'url' && scan.suggestion
+        ? urlSuggestionToPattern(scan.suggestion)
+        : editRecord
 
   const closeScan = (): void => {
     if (scanPreview.current) {
@@ -133,6 +231,12 @@ export function PatternsScreen() {
   const openPdf = (): void => {
     setScanError(null)
     pdfInputRef.current?.click()
+  }
+
+  const openUrl = (): void => {
+    setScanError(null)
+    setUrlInput('')
+    setSheet({ mode: 'url' })
   }
 
   /** A photo of the pattern: read for the form, and kept as the cover. */
@@ -272,7 +376,27 @@ export function PatternsScreen() {
       // the PDF as the owned file. A failure here leaves a complete pattern and
       // says so — the file can be attached from the pattern afterwards.
       try {
-        if (pendingPdf) {
+        if (scan?.phase === 'url' && scan.isPdf) {
+          // The PDF's bytes come back through the guarded server route — the
+          // browser never fetches a pasted address itself.
+          const response = await fetch(`/api/import/url/file?url=${encodeURIComponent(scan.url)}`, {
+            credentials: 'same-origin',
+          })
+          if (!response.ok) throw new Error('That PDF could not be read.')
+          const bytes = new Uint8Array(await response.arrayBuffer())
+          const file = new File([bytes], 'pattern.pdf', { type: 'application/pdf' })
+          const inspection = await inspectPdf(bytes.buffer)
+          const uploaded = await uploadPatternFile(created.id, file, inspection.pageCount)
+          if (inspection.thumbnail) {
+            await uploadPatternThumbnail(
+              created.id,
+              uploaded.id,
+              inspection.thumbnail,
+              inspection.thumbnailWidthPx,
+              inspection.thumbnailHeightPx,
+            )
+          }
+        } else if (pendingPdf) {
           const uploaded = await uploadPatternFile(created.id, pendingPdf.file, pendingPdf.pageCount)
           if (pendingPdf.thumbnail) {
             await uploadPatternThumbnail(
@@ -325,11 +449,15 @@ export function PatternsScreen() {
   const title =
     sheet?.mode === 'edit'
       ? 'Edit pattern'
-      : sheet?.mode === 'scan'
-        ? scan?.source === 'pdf'
-          ? 'Review the PDF'
-          : 'Review the envelope'
-        : 'New pattern'
+      : sheet?.mode === 'url'
+        ? 'Read a pattern page'
+        : sheet?.mode === 'scan'
+          ? scan?.phase === 'url'
+            ? 'Review the page'
+            : scan?.source === 'pdf'
+              ? 'Review the PDF'
+              : 'Review the envelope'
+          : 'New pattern'
 
   return (
     <>
@@ -347,6 +475,9 @@ export function PatternsScreen() {
           <button type="button" className="button" onClick={openPdf}>
             Choose a PDF
           </button>
+          <button type="button" className="button" onClick={openUrl}>
+            From a URL
+          </button>
           <button type="button" className="button" onClick={() => setSheet({ mode: 'create' })}>
             Add one by hand
           </button>
@@ -359,6 +490,9 @@ export function PatternsScreen() {
             </button>
             <button type="button" className="button" onClick={openPdf}>
               Choose a PDF
+            </button>
+            <button type="button" className="button" onClick={openUrl}>
+              From a URL
             </button>
             <span className="muted small">Reads on this device.</span>
           </div>
@@ -473,7 +607,24 @@ export function PatternsScreen() {
         </Sheet>
       )}
 
-      {sheet && (
+      {sheet?.mode === 'url' && (
+        <UrlSheet
+          initialUrl={urlInput}
+          onCancel={() => setSheet(null)}
+          onRead={(result) => {
+            setScan({
+              phase: 'url',
+              url: result.url,
+              isPdf: result.isPdf,
+              suggestion: result.suggestion,
+              confidence: result.suggestion ? urlCoverage(result.suggestion) : 0,
+            })
+            setSheet({ mode: 'scan' })
+          }}
+        />
+      )}
+
+      {sheet && sheet.mode !== 'url' && (
         <EntitySheet
           key={sheet.mode === 'edit' ? sheet.id : sheet.mode === 'scan' ? 'scan' : 'new'}
           title={title}
@@ -498,6 +649,8 @@ export function PatternsScreen() {
             </>
           ) : sheet.mode === 'scan' && scan?.phase === 'review' ? (
             <ScanDetails scan={scan} />
+          ) : sheet.mode === 'scan' && scan?.phase === 'url' ? (
+            <UrlDetails scan={scan} />
           ) : (
             <p className="muted">Save the pattern, then add its views, yardage and PDF.</p>
           )}

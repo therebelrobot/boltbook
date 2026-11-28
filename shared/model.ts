@@ -37,6 +37,22 @@ export const CLOTH_ROLES: readonly ClothRole[] = [
 
 export type FabricRole = ClothRole
 export type RequirementRole = ClothRole
+
+/**
+ * What a web page says about a pattern (v2-plan §19). The suggestion is what
+ * gets stored — the page's raw HTML is never kept.
+ */
+export interface UrlPatternSuggestion {
+  name: string | null
+  brand: string | null
+  number: string | null
+  year: number | null
+  category: string | null
+  linkUrl: string
+  format: 'envelope' | 'pdf' | 'book' | 'other' | null
+  sizeMin: string | null
+  sizeMax: string | null
+}
 export type NotionKind = 'button' | 'zipper' | 'interfacing' | 'elastic' | 'trim' | 'other'
 export type ToolCategory = 'cutting' | 'measuring' | 'pressing' | 'machine' | 'marking' | 'needles_pins' | 'other'
 

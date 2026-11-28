@@ -60,6 +60,8 @@ server/
   shortfall.ts     the allocation maths (pure, no I/O)
   locations.ts     distinct storage locations + counts, for the label sheet
   export.ts        build the zip (json + photos + pattern files)
+  urlFetch.ts      the guarded fetch: https only, every address checked, pinned
+  patternExtract.ts  a page's markup → suggested fields (pure, unit-tested)
   staticAssets.ts  read dist/client into an allow-list at startup
 client/
   main.tsx  App.tsx  router.ts  api.ts  styles.css  useCollection.ts
@@ -72,6 +74,7 @@ client/
   qr.ts            QR matrix and label URLs (pure, unit-tested)
   ocr.ts           Tesseract WASM in a Web Worker: progress, cancel
   envelope.ts      envelope text → suggested fields (pure, unit-tested)
+  patternCapture.ts  the capture policy: which pages, which text, coverage
   components/      AppShell, Sheet, EntitySheet, PhotoField, PatternFileField,
                    PrintOverlay, QrSvg, Toast
   screens/         Access, Stash, Patterns, Projects, Search, Settings,
@@ -298,6 +301,8 @@ PUT             /api/projects/:id/allocations   { fabrics[], notions[] }
 
 GET/POST        /api/tags
 GET    /api/locations                 distinct locations + record counts
+GET    /api/import/url?url=       read a pattern page: a suggestion, writes nothing
+GET    /api/import/url/file?url=   the bytes of a PDF at a URL, through the same guard
 GET    /api/search?q=
 GET    /api/export                    application/zip
 GET    /api/audit

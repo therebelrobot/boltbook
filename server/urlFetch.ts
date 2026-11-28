@@ -1,0 +1,332 @@
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
+
+/**
+ * Fetching a page the person pasted (v2-plan §19).
+ *
+ * This is the app making a request to a host **the person did not type**, so it
+ * is an SSRF surface aimed at the box's own network. The guard is the whole
+ * point of this file:
+ *
+ * - `https:` only; no credentials in the URL; no non-standard ports.
+ * - The hostname is resolved and **every** address it resolves to is checked;
+ *   loopback, private, link-local, CGNAT, multicast and unique-local addresses
+ *   are refused. The check runs again on every redirect.
+ * - The connection is **pinned to the address that was checked** (a custom
+ *   `lookup`), so a hostname that resolves to a public address and then to a
+ *   private one — DNS rebinding — cannot get in after the check passed.
+ * - 5 s connect, 10 s total, 2 MB body, `Accept: text/html`, no cookies.
+ *
+ * Nothing here is mocked in production; the tests inject a stub resolver and a
+ * stub request, so the suite makes no network calls at all.
+ */
+
+export const MAX_REDIRECTS = 3
+export const CONNECT_TIMEOUT_MS = 5_000
+export const TOTAL_TIMEOUT_MS = 10_000
+export const MAX_BODY_BYTES = 2 * 1024 * 1024
+const USER_AGENT = 'boltbook'
+
+export class UrlFetchError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message)
+    this.name = 'UrlFetchError'
+  }
+}
+
+/** Resolve a hostname to every address it points at. */
+export type Resolver = (hostname: string) => Promise<string[]>
+
+export const systemResolver: Resolver = async (hostname) => {
+  const addresses = await dnsLookup(hostname, { all: true })
+  return addresses.map((entry) => entry.address)
+}
+
+/** Do the HTTP request itself — injected so the tests never touch a socket. */
+export interface FetchRequestOptions {
+  url: string
+  /** The address the connection must use; the hostname is only for the Host header and TLS. */
+  address: string
+  headers: Record<string, string>
+  connectTimeoutMs: number
+  totalTimeoutMs: number
+  /** The body cap for this fetch. */
+  maxBytes: number
+}
+
+export interface FetchResponse {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: Buffer
+  /** The URL the response actually came from, after redirects. */
+  url: string
+}
+
+export type Requester = (options: FetchRequestOptions) => Promise<FetchResponse>
+
+/**
+ * Whether an address is one this app must never reach: the box itself, the
+ * local network, or a carrier-grade NAT range that is not the public internet.
+ */
+export function isBlockedAddress(address: string): boolean {
+  const version = isIP(address)
+  if (version === 4) return isBlockedIpv4(address)
+  if (version === 6) return isBlockedIpv6(address)
+  return true
+}
+
+function isBlockedIpv4(address: string): boolean {
+  const parts = address.split('.').map((part) => Number(part))
+  const a = parts[0] ?? -1
+  const b = parts[1] ?? -1
+  if (a === 0) return true // "this network"
+  if (a === 10) return true // private
+  if (a === 127) return true // loopback
+  if (a === 169 && b === 254) return true // link-local
+  if (a === 172 && b !== undefined && b >= 16 && b <= 31) return true // private
+  if (a === 192 && b === 168) return true // private
+  if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true // CGNAT
+  if (a === 192 && b === 0) return true // IETF protocol assignments
+  if (a === 198 && (b === 18 || b === 19)) return true // benchmarking
+  if (a === 224) return true // multicast
+  if (a >= 240) return true // reserved, and broadcast
+  return false
+}
+
+function isBlockedIpv6(address: string): boolean {
+  const normalised = address.toLowerCase().split('%')[0]!
+  if (normalised === '::' || normalised === '::1') return true // unspecified, loopback
+  if (normalised.startsWith('fe80')) return true // link-local
+  if (/^f[cd]/.test(normalised)) return true // unique local (fc00::/7)
+  if (normalised.startsWith('ff')) return true // multicast
+  // IPv4-mapped and IPv4-compatible addresses hide a v4 address in v6 clothing.
+  const mapped = normalised.match(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (mapped) return isBlockedIpv4(mapped.slice(1).join('.'))
+  return false
+}
+
+/** The parts of a URL this app will fetch, checked before anything is resolved. */
+export interface FetchableUrl {
+  href: string
+  hostname: string
+  port: string
+}
+
+export function parseFetchableUrl(raw: string): FetchableUrl {
+  let url: URL
+  try {
+    url = new URL(raw.trim())
+  } catch {
+    throw new UrlFetchError('That does not look like a web address.', 'not_a_url')
+  }
+  if (url.protocol !== 'https:') {
+    throw new UrlFetchError('Only https addresses can be read.', 'scheme_not_allowed')
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new UrlFetchError('An address with a username or password in it cannot be read.', 'credentials_not_allowed')
+  }
+  if (url.port !== '' && url.port !== '443') {
+    throw new UrlFetchError('Only the standard https port can be read.', 'port_not_allowed')
+  }
+  return { href: url.toString(), hostname: url.hostname.replace(/^\[|\]$/g, ''), port: url.port }
+}
+
+/**
+ * Resolve a hostname and check every address it points at. The returned address
+ * is the one the connection is pinned to, so it cannot change afterwards.
+ */
+export async function resolvePublicAddress(url: FetchableUrl, resolver: Resolver): Promise<string> {
+  const addresses = await resolver(url.hostname)
+  if (addresses.length === 0) {
+    throw new UrlFetchError('That address does not resolve.', 'no_address')
+  }
+  for (const address of addresses) {
+    if (isBlockedAddress(address)) {
+      throw new UrlFetchError(
+        'That address points inside this network, so it cannot be read.',
+        'address_not_allowed',
+      )
+    }
+  }
+  return addresses[0]!
+}
+
+/** The real request, over https, with the address pinned and the limits applied. */
+export const systemRequester: Requester = (options) =>
+  new Promise<FetchResponse>((resolve, reject) => {
+    const url = new URL(options.url)
+    const started = Date.now()
+    const request = httpsRequest(
+      {
+        protocol: 'https:',
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        headers: { ...options.headers, host: url.host },
+        // The pinned address: the connection goes here whatever DNS says now.
+        lookup: (_hostname, _options, callback) => {
+          callback(null, options.address, isIP(options.address))
+        },
+        timeout: options.connectTimeoutMs,
+        // No proxy environment variables: this connects where the address says.
+        agent: undefined,
+      },
+      (response) => {
+        const chunks: Buffer[] = []
+        let size = 0
+        response.on('data', (chunk: Buffer) => {
+          size += chunk.length
+          if (size > options.maxBytes) {
+            request.destroy()
+            reject(new UrlFetchError('That page is too large to read.', 'body_too_large'))
+            return
+          }
+          chunks.push(chunk)
+        })
+        response.on('end', () => {
+          resolve({
+            status: response.statusCode ?? 0,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+            url: options.url,
+          })
+        })
+      },
+    )
+    request.on('timeout', () => {
+      request.destroy()
+      reject(new UrlFetchError('That address took too long to answer.', 'timeout'))
+    })
+    request.on('error', (error: Error) => {
+      reject(new UrlFetchError(`That address could not be reached: ${error.message}`, 'unreachable'))
+    })
+    // The total budget, whatever the socket does.
+    const timer = setTimeout(() => {
+      request.destroy()
+      reject(new UrlFetchError('That address took too long to answer.', 'timeout'))
+    }, options.totalTimeoutMs - (Date.now() - started))
+    timer.unref?.()
+  })
+
+export interface FetchPageOptions {
+  resolver?: Resolver
+  requester?: Requester
+  maxRedirects?: number
+  /** How much body to accept. A page is 2 MB; a pattern PDF may be larger. */
+  maxBytes?: number
+}
+
+/**
+ * The bytes of a file at a URL — a pattern PDF. The same guard as a page: the
+ * bytes never travel through the browser, so the check is the only thing
+ * between a pasted address and this box's network.
+ */
+export async function fetchFile(rawUrl: string, options: FetchPageOptions = {}): Promise<FetchedFile> {
+  const resolver = options.resolver ?? systemResolver
+  const requester = options.requester ?? systemRequester
+  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS
+  const maxBytes = options.maxBytes ?? MAX_BODY_BYTES
+
+  let current = parseFetchableUrl(rawUrl)
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const address = await resolvePublicAddress(current, resolver)
+    const response = await requester({
+      url: current.href,
+      address,
+      headers: { accept: 'application/pdf,*/*', 'user-agent': USER_AGENT, 'accept-encoding': 'identity' },
+      connectTimeoutMs: CONNECT_TIMEOUT_MS,
+      totalTimeoutMs: TOTAL_TIMEOUT_MS,
+      maxBytes,
+    })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.location
+      const next = Array.isArray(location) ? location[0] : location
+      if (!next) throw new UrlFetchError('That address redirected nowhere.', 'bad_redirect')
+      current = parseFetchableUrl(new URL(next, current.href).toString())
+      continue
+    }
+    if (response.status >= 400) {
+      throw new UrlFetchError(`That address answered ${response.status}.`, 'bad_status')
+    }
+    return {
+      url: response.url,
+      status: response.status,
+      contentType: String(response.headers['content-type'] ?? 'application/octet-stream'),
+      body: response.body,
+    }
+  }
+  throw new UrlFetchError('That address redirected too many times.', 'too_many_redirects')
+}
+
+/** What a fetched page gives back. */
+export interface FetchedFile {
+  url: string
+  status: number
+  contentType: string
+  body: Buffer
+}
+
+export interface FetchedPage {
+  url: string
+  status: number
+  contentType: string
+  body: string
+  /** True when the page is a PDF rather than something to scrape. */
+  isPdf: boolean
+}
+
+/**
+ * Fetch a page, following redirects — each hop re-checked, because a redirect
+ * is a fresh request to a host nobody vetted.
+ */
+export async function fetchPage(rawUrl: string, options: FetchPageOptions = {}): Promise<FetchedPage> {
+  const resolver = options.resolver ?? systemResolver
+  const requester = options.requester ?? systemRequester
+  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS
+  const maxBytes = options.maxBytes ?? MAX_BODY_BYTES
+
+  let current = parseFetchableUrl(rawUrl)
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const address = await resolvePublicAddress(current, resolver)
+    const response = await requester({
+      url: current.href,
+      address,
+      headers: { accept: 'text/html,application/xhtml+xml', 'user-agent': USER_AGENT, 'accept-encoding': 'identity' },
+      connectTimeoutMs: CONNECT_TIMEOUT_MS,
+      totalTimeoutMs: TOTAL_TIMEOUT_MS,
+      maxBytes,
+    })
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.location
+      const next = Array.isArray(location) ? location[0] : location
+      if (!next) throw new UrlFetchError('That address redirected nowhere.', 'bad_redirect')
+      // A relative redirect is resolved against the URL it came from.
+      current = parseFetchableUrl(new URL(next, current.href).toString())
+      continue
+    }
+
+    const contentType = String(response.headers['content-type'] ?? '')
+    const isPdf = contentType.toLowerCase().includes('application/pdf')
+    if (response.status >= 400) {
+      throw new UrlFetchError(`That address answered ${response.status}.`, 'bad_status')
+    }
+    if (!isPdf && contentType && !contentType.toLowerCase().includes('text/html')) {
+      throw new UrlFetchError('That address did not serve a web page.', 'not_html')
+    }
+    return {
+      url: response.url,
+      status: response.status,
+      contentType,
+      body: isPdf ? '' : response.body.toString('utf8'),
+      isPdf,
+    }
+  }
+
+  throw new UrlFetchError('That address redirected too many times.', 'too_many_redirects')
+}

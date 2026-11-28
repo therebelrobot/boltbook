@@ -24,6 +24,8 @@ import { importExport } from './import'
 import { listLocations } from './locations'
 import { presentShoppingList, shoppingListText } from './shoppingList'
 import { projectCost, stashValue } from './costing'
+import { extractFromHtml } from './patternExtract'
+import { fetchFile, fetchPage, UrlFetchError, type Requester, type Resolver } from './urlFetch'
 import {
   FABRIC_ALLOCATION_MEASURES,
   FABRIC_CUT_MEASURES,
@@ -139,11 +141,22 @@ export interface ApplicationDependencies {
   config: ServerConfig
   staticAssets?: Map<string, StaticAsset>
   currentTimeMilliseconds?: () => number
+  /**
+   * How a pasted address is resolved and fetched. **Injected by the tests
+   * only**, so the suite never makes a network call; production always uses the
+   * system resolver and the guarded requester, and there is no way to turn the
+   * guard off from the environment.
+   */
+  urlResolver?: Resolver
+  urlRequester?: Requester
 }
 
 export function createApplication(dependencies: ApplicationDependencies) {
   const { database, config } = dependencies
   const currentTimeMilliseconds = dependencies.currentTimeMilliseconds ?? Date.now
+  // The guard's resolver and requester; injected by the tests, never by config.
+  const urlResolver = dependencies.urlResolver
+  const urlRequester = dependencies.urlRequester
   const nowIso = () => new Date(currentTimeMilliseconds()).toISOString()
 
   const fabrics = new FabricRepository(database)
@@ -993,6 +1006,43 @@ export function createApplication(dependencies: ApplicationDependencies) {
     const cost = projectCost(database, context.req.param('projectId'))
     if (!cost) throw new RecordNotFoundError('No such project.')
     return context.json(cost)
+  })
+
+  // Import a pattern from a URL: a suggestion, and **nothing written**. The
+  // fetch is guarded (v2-plan §19) — https only, and every address it resolves
+  // to is checked before a byte is sent.
+  app.get('/api/import/url', async (context) => {
+    const raw = context.req.query('url')
+    if (!raw) throw new RecordValidationError('Give a url to read.')
+    try {
+      const page = await fetchPage(raw, { resolver: urlResolver, requester: urlRequester })
+      if (page.isPdf) {
+        // A PDF is a file, not a page to scrape: the client offers to store it
+        // as the pattern's owned PDF instead (docs/technical-design.md §7).
+        return context.json({ url: page.url, isPdf: true, suggestion: null })
+      }
+      return context.json({ url: page.url, isPdf: false, suggestion: extractFromHtml(page.body, page.url) })
+    } catch (caught) {
+      if (caught instanceof UrlFetchError) throw new RecordValidationError(caught.message)
+      throw caught
+    }
+  })
+
+  // The bytes of a PDF at a URL, through the same guard. The browser never
+  // fetches it: a pasted address must not be able to reach the network the
+  // phone is on, and the file cap is the pattern file's own.
+  app.get('/api/import/url/file', async (context) => {
+    const raw = context.req.query('url')
+    if (!raw) throw new RecordValidationError('Give a url to read.')
+    try {
+      const file = await fetchFile(raw, { maxBytes: MAX_PATTERN_FILE_BYTES, resolver: urlResolver, requester: urlRequester })
+      context.header('Content-Type', file.contentType)
+      context.header('Content-Disposition', 'attachment')
+      return context.body(new Uint8Array(file.body))
+    } catch (caught) {
+      if (caught instanceof UrlFetchError) throw new RecordValidationError(caught.message)
+      throw caught
+    }
   })
 
   // Tags — one vocabulary, shared by every record
