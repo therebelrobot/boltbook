@@ -29,7 +29,7 @@ async function seedSource(): Promise<{
   const app = await freshApp()
   const fabric = await fabricWithCut(
     app,
-    { name: 'Washed linen', fibre: 'linen', widthMm: 1400, tags: ['linen', 'summer'] },
+    { name: 'Washed linen', role: 'lining', fibre: 'linen', widthMm: 1400, tags: ['linen', 'summer'] },
     { lengthMm: 2500 },
   )
   const photo = await readJson<{ id: string }>(
@@ -53,7 +53,7 @@ async function seedSource(): Promise<{
     body: new Uint8Array(THUMBNAIL_BYTES),
   })
   const view = await readJson<{ id: string }>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
-  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'main', lengthMm: 1800, fabricWidthMm: 1400 }))
+  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'garment', lengthMm: 1800, fabricWidthMm: 1400 }))
   const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Archer shirt', status: 'cutting', tags: ['shirt'] })))
   await app.request(`/api/projects/${project.id}/allocations`, {
     method: 'PUT',
@@ -88,10 +88,12 @@ test('a restore reproduces the records, the tags, the views and the photo bytes'
   assert.equal(result.imported.tag_link, 4)
 
   const fabrics = await readJson<
-    Array<{ name: string; cuts: Array<{ lengthMm: number | null }>; tags: string[]; photos: Array<{ id: string }> }>
+    Array<{ name: string; role: string; cuts: Array<{ lengthMm: number | null }>; tags: string[]; photos: Array<{ id: string }> }>
   >(await target.request('/api/fabrics'))
   assert.equal(fabrics.length, 1)
   assert.equal(fabrics[0]!.name, 'Washed linen')
+  // The role travels with the export, not just the record.
+  assert.equal(fabrics[0]!.role, 'lining')
   assert.equal(fabrics[0]!.cuts[0]!.lengthMm, 2500)
   assert.deepEqual(fabrics[0]!.tags, ['linen', 'summer'])
   assert.equal(fabrics[0]!.photos[0]!.id, source.photoId)

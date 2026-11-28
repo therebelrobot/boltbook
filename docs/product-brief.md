@@ -96,10 +96,12 @@ Fabric and patterns are both first-class from day one, linked.
 
 ### In, v1 — notions, thread and tools
 
-- **Notions**: the counted things — buttons, zippers, elastic, trims and pre-cut packs — with
-  quantity, colour, spec and location. (Fusible **interfacing by the roll**, **lining** and
-  interlining are cloth, so they are fabrics with a **role**; the pattern requirement already calls
-  them that. See v2, §22.)
+- **Notions**: the **counted** things — buttons, zippers, elastic, trims and pre-cut packs — with
+  quantity, colour, spec and location. Cloth sold by the piece belongs here; cloth cut by the metre
+  does not. **Lining, interfacing (roll or bolt), interlining, canvas, backing and muslin are
+  fabrics with a `role`**, not notions, so they keep a length, the yardage meter and the shortfall —
+  and a pattern requirement asks for the same role words (v2-plan §22, built). Pre-cut interfacing
+  **packs** stay notions, because a count is the right unit there.
 - **Thread** as its own record, because a notion row cannot hold it: brand and line, colour with
   its code, fibre, weight, spools on hand, and metres remaining — like fabric, it is consumed.
 - **Tools**: cutting, measuring, pressing, machine, marking, needles and pins — brand, spec,

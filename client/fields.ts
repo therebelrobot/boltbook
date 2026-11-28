@@ -1,5 +1,6 @@
 /** Field descriptors, so every editor is one component rather than six near-copies. */
 
+import { CLOTH_ROLES } from '../shared/model'
 import type { UnitKind } from './units'
 
 export type FieldKind = 'text' | 'number' | 'boolean' | 'select' | 'textarea' | 'tags'
@@ -19,6 +20,8 @@ export interface FieldSpec {
 
 export const FABRIC_FIELDS: readonly FieldSpec[] = [
   { name: 'name', label: 'Name', kind: 'text', required: true, placeholder: 'Washed linen' },
+  // The one vocabulary, shared with a pattern's requirement (v2-plan §22).
+  { name: 'role', label: 'Role', kind: 'select', options: [...CLOTH_ROLES] },
   { name: 'fibre', label: 'Fibre', kind: 'text', placeholder: 'linen, cotton, wool…' },
   { name: 'weight', label: 'Weight', kind: 'text', placeholder: 'quilting, mid, canvas…' },
   { name: 'colour', label: 'Colour', kind: 'text' },

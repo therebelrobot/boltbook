@@ -620,6 +620,19 @@ by length, and appears under a role filter; a lining is found by `role: lining`,
 `pattern_requirement.role` and `fabric.role` share one vocabulary; export → import round-trips the
 role; every existing shortfall test still passes.
 
+**Built 2026-11-28.** `fabric.role` (default `garment`) and `?role=` on `GET /api/fabrics`
+(migration 14), with the role guessed through the **same** `CLOTH_ROLES` list in the fabric editor
+and the pattern-views editor. `pattern_requirement.role` is **renamed** in the migration (`main` →
+`garment`) rather than mapped in code — one vocabulary means one spelling, and the wire now refuses
+`main`. `NotionKind.interfacing` is untouched: a pack is counted. The stash gains a **role filter**
+row (fabric only) and a non-default role reads in the row's meta; the shopping list names the role,
+so a shortfall copy says *"Silk habotai (lining · pearl)"* — interfacing reads as interfacing, not
+just as a fabric name. Existing shortfall tests pass unchanged, and export → import carries the
+column.
+
+The migration test builds a pre-14 database with a `main` requirement and asserts both halves: the
+fabric gets `garment`, and no requirement is left speaking `main`.
+
 ---
 
 ## 23. Search across notions and projects too — S

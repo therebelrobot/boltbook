@@ -103,8 +103,12 @@ fabric(id PK, name, fibre, weight, colour, print_type, width_mm,
        created_at, updated_at)
        -- BUILT 2026-11-20 (migration 11): artist + repurchase_url; the FTS
        -- index was rebuilt for artist (a link, not a question: the URL is not
-       -- indexed). role (garment | lining | …) is planned (v2-plan §22) and
-       -- stays out of the index — it is a filter.
+       -- indexed).
+       -- BUILT 2026-11-28 (migration 14, v2-plan §22): role (garment | lining |
+       -- interfacing | interlining | canvas | backing | muslin | other),
+       -- default garment. One vocabulary with pattern_requirement.role, whose
+       -- stored 'main' was renamed to 'garment' in the same migration. A
+       -- filter (?role=), not a search field, so fabric_fts is untouched.
        -- BUILT 2026-11-20 (migration 12, v2-plan §15): the lengths, price and
        -- acquisition date moved OFF the fabric onto fabric_cut; the fabric is
        -- the cloth, and every total is a SUM over its cuts.
@@ -246,7 +250,7 @@ POST   /api/logout
 POST   /api/passphrase   { currentPassphrase, newPassphrase }
 POST   /api/totp/begin | /api/totp/confirm | /api/totp/disable
 
-GET    /api/fabrics                   list + filters (?fibre=&minLengthMm=&location=&tag=)
+GET    /api/fabrics                   list + filters (?fibre=&minLengthMm=&location=&tag=&role=)
 POST   /api/fabrics
 GET    /api/fabrics/:id
 PUT    /api/fabrics/:id

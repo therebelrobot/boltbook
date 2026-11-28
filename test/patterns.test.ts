@@ -56,14 +56,14 @@ test('views and requirements attach to a pattern and read back nested', async ()
 
   await app.request(
     `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
-    json({ role: 'main', lengthMm: 1800, fabricWidthMm: 1400 }),
+    json({ role: 'garment', lengthMm: 1800, fabricWidthMm: 1400 }),
   )
   await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'interfacing', lengthMm: 500 }))
 
   const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
   assert.equal(reloaded.views.length, 1)
   assert.equal(reloaded.views[0]!.requirements.length, 2)
-  assert.deepEqual(reloaded.views[0]!.requirements.map((r) => r.role).sort(), ['interfacing', 'main'])
+  assert.deepEqual(reloaded.views[0]!.requirements.map((r) => r.role).sort(), ['garment', 'interfacing'])
 })
 
 test('a second view gets the next position', async () => {
@@ -98,10 +98,32 @@ test('deleting a view cascades its requirements', async () => {
   const app = await freshApp()
   const pattern = await makePattern(app)
   const view = await readJson<View>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
-  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'main', lengthMm: 1800 }))
+  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'garment', lengthMm: 1800 }))
   assert.equal((await app.request(`/api/patterns/${pattern.id}/views/${view.id}`, { method: 'DELETE' })).status, 200)
   const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
   assert.deepEqual(reloaded.views, [])
+})
+
+test('a requirement speaks the same role vocabulary as fabric', async () => {
+  const app = await freshApp()
+  const pattern = await makePattern(app)
+  const view = await readJson<View>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
+
+  // Every cloth role the shelf knows, a requirement may ask for.
+  for (const role of ['garment', 'lining', 'interfacing', 'interlining', 'canvas', 'backing', 'muslin', 'other']) {
+    const created = await app.request(
+      `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
+      json({ role, lengthMm: 1000 }),
+    )
+    assert.equal(created.status, 201, `${role} should be accepted`)
+  }
+
+  // `main` was the old spelling of `garment`; migration 14 retired it.
+  const stale = await app.request(
+    `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
+    json({ role: 'main', lengthMm: 1000 }),
+  )
+  assert.equal(stale.status, 400)
 })
 
 test('deleting a pattern removes it entirely', async () => {

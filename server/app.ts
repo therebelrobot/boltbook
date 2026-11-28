@@ -61,6 +61,7 @@ import {
   totpConfirmRequestSchema,
 } from './schemas'
 import { AuthError, RecordConflictError, RecordNotFoundError, RecordValidationError } from './errors'
+import { CLOTH_ROLES } from '../shared/model'
 import type {
   AuthStatus,
   FabricFilters,
@@ -498,6 +499,12 @@ export function createApplication(dependencies: ApplicationDependencies) {
     }
     const tag = context.req.query('tag')
     if (tag) filters.tag = tag
+    const role = context.req.query('role')
+    if (role) {
+      // One vocabulary with a pattern's requirement; an unknown role is a 400.
+      if (!(CLOTH_ROLES as readonly string[]).includes(role)) throw new RecordValidationError('Unknown fabric role.')
+      filters.role = role as FabricFilters['role']
+    }
     const units = unitsOf(context)
     return context.json(fabrics.list(filters).map((fabric) => presentFabric(fabric, units)))
   })

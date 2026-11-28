@@ -105,6 +105,24 @@ test('the text form groups by kind and names the source', async () => {
   assert.equal(text.includes('available'), false)
 })
 
+test('a lining reads as a lining in the list, not only as a name', async () => {
+  const app = await freshApp()
+  const lining = await fabricWithCut(
+    app,
+    { name: 'Silk habotai', role: 'lining', colour: 'pearl', source: 'Fabricville' },
+    { lengthMm: 300 },
+  )
+  const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Archer shirt', status: 'planned' })))
+  await app.request(`/api/projects/${project.id}/allocations`, {
+    ...put({ fabrics: [{ cutId: lining.cutId, lengthMmUsed: 1000 }], threads: [], notions: [] }),
+  })
+
+  const text = await (await app.request(`/api/projects/${project.id}/shopping-list?format=text`)).text()
+  // The role is what you would ask for at the shop; the cloth's name alone
+  // does not say it (v2-plan §22, §1).
+  assert.match(text, /- Silk habotai \(lining · pearl\) — 700 mm — from Fabricville/)
+})
+
 test('an empty list says so in text, and does not invent sections', async () => {
   const app = await freshApp()
   const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Shirt', status: 'planned' })))

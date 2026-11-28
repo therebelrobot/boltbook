@@ -12,7 +12,8 @@ import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
 import { STASH_KINDS } from '../fields'
 import type { StashKindConfig } from '../fields'
-import type { Photo, Tag } from '../../shared/model'
+import { CLOTH_ROLES } from '../../shared/model'
+import type { FabricRole, Photo, Tag } from '../../shared/model'
 
 type Record_ = Record<string, unknown>
 type Kind = StashKindConfig['key']
@@ -70,7 +71,17 @@ function Row({ kind, item, unit, onOpen }: { kind: Kind; item: Record_; unit: Le
         {thumbFor(name)}
         <span className="body">
           <span className="title">{name}</span>
-          <span className="meta">{joinMeta([text(item.fibre), text(item.weight), text(item.colour), text(item.artist), text(item.location)]) || 'No details yet'}</span>
+          <span className="meta">
+            {joinMeta([
+              // The default cloth is the garment; naming it on every row would be noise.
+              text(item.role) && text(item.role) !== 'garment' ? text(item.role) : null,
+              text(item.fibre),
+              text(item.weight),
+              text(item.colour),
+              text(item.artist),
+              text(item.location),
+            ]) || 'No details yet'}
+          </span>
           <TagLine item={item} />
           <Meter remaining={remaining} original={original} />
         </span>
@@ -134,16 +145,43 @@ function storable(record: Record_): Record_ {
   return copy
 }
 
+const isClothRole = (value: string | undefined): value is FabricRole =>
+  value !== undefined && (CLOTH_ROLES as readonly string[]).includes(value)
+
 export function StashScreen() {
-  // Which kind and which tag filter are part of the address, so Back returns
-  // to the list exactly as it was left and a filtered list is linkable.
+  // Which kind, which tag and which role are part of the address, so Back
+  // returns to the list exactly as it was left and a filtered list is linkable.
+  // The shape is `#/stash/<kind>/<role>/<tag>`, with `all` for an unset one; an
+  // older link with a bare tag in the first segment still reads as that tag.
   const route = useRoute()
   const kind: Kind = KINDS.some((entry) => entry.key === route.id) ? (route.id as Kind) : 'fabric'
-  const tagFilter = route.rest[0] || null
-  const setKind = (next: Kind): void => navigate('stash', next, ...(tagFilter ? [tagFilter] : []))
-  const setTagFilter = (next: string | null): void => navigate('stash', kind, ...(next ? [next] : []))
+  const [first, second] = route.rest
+  const roleFilter: FabricRole | null = isClothRole(first) ? first : null
+  const tagFilter: string | null = isClothRole(first)
+    ? second !== undefined && second !== 'all'
+      ? second
+      : null
+    : first !== undefined && first !== 'all'
+      ? first
+      : null
+  const go = (next: { kind?: Kind; tag?: string | null; role?: FabricRole | null }): void => {
+    const nextKind = next.kind ?? kind
+    const nextTag = next.tag === undefined ? tagFilter : next.tag
+    const nextRole = next.role === undefined ? roleFilter : next.role
+    // Role first so a tag-only link stays a single segment (`#/stash/notion/jeans`).
+    navigate('stash', nextKind, ...(nextRole || nextTag ? [nextRole ?? 'all', nextTag ?? 'all'] : []))
+  }
+  const setKind = (next: Kind): void => go({ kind: next })
+  const setTagFilter = (next: string | null): void => go({ tag: next })
+  const setRoleFilter = (next: FabricRole | null): void => go({ role: next })
   const config = KINDS.find((entry) => entry.key === kind) ?? KINDS[0]!
-  const path = tagFilter ? `${config.path}?tag=${encodeURIComponent(tagFilter)}` : config.path
+  const query = [
+    roleFilter ? `role=${encodeURIComponent(roleFilter)}` : null,
+    tagFilter ? `tag=${encodeURIComponent(tagFilter)}` : null,
+  ]
+    .filter(Boolean)
+    .join('&')
+  const path = query ? `${config.path}?${query}` : config.path
   const { items, error, reload } = useCollection<Record_>(path)
   const tagList = useCollection<Tag>('/api/tags')
   const toast = useToast()
@@ -265,6 +303,26 @@ export function StashScreen() {
           </button>
         ))}
       </div>
+
+      {kind === 'fabric' && (
+        // "Show me my linings" — a first-class filter, not a tag convention
+        // (v2-plan §22). Only fabric has a role.
+        <div className="segmented" role="group" aria-label="Filter by role">
+          <button type="button" aria-pressed={roleFilter === null} onClick={() => setRoleFilter(null)}>
+            Any role
+          </button>
+          {CLOTH_ROLES.map((role) => (
+            <button
+              key={role}
+              type="button"
+              aria-pressed={roleFilter === role}
+              onClick={() => setRoleFilter(roleFilter === role ? null : role)}
+            >
+              {role}
+            </button>
+          ))}
+        </div>
+      )}
 
       {(tagList.items ?? []).length > 0 && (
         <div className="segmented" role="group" aria-label="Filter by tag">
