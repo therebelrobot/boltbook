@@ -50,6 +50,13 @@ export interface Tag {
 }
 
 /**
+ * What a photo is *of*. A **swatch** is a flat patch of colour — a selvedge, a
+ * print repeat — not cloth in the world. Not to be confused with `fabric.role`,
+ * which is what the cloth is for (v2-plan §18).
+ */
+export type PhotoRole = 'photo' | 'swatch'
+
+/**
  * A photo on any record. The bytes are served by id; the metadata is what a
  * list carries. `entityType` is the taggable set — the same six kinds of record.
  */
@@ -58,11 +65,35 @@ export interface Photo {
   entityType: TaggableType
   entityId: string
   position: number
+  role: PhotoRole
   contentType: string
   widthPx: number | null
   heightPx: number | null
   byteSize: number
   createdAt: string
+}
+
+/**
+ * One colour key on a fabric: the colours you would actually match against.
+ * A hex value is the only form of colour a filter can use (v2-plan §18).
+ */
+export interface FabricSwatch {
+  id: string
+  fabricId: string
+  position: number
+  /** `#rrggbb`, lower case. */
+  hex: string
+  /** Free text, autofilled from a small vocabulary and then the person's own. */
+  name: string | null
+  /** The photo it was read from, if it was read rather than typed. */
+  sourcePhotoId: string | null
+  createdAt: string
+}
+
+export interface FabricSwatchInput {
+  hex: string
+  name: string | null
+  sourcePhotoId: string | null
 }
 
 /**
@@ -127,6 +158,8 @@ export interface Fabric {
   notes: string | null
   /** The physical pieces, oldest first. The totals are a SUM over these. */
   cuts: FabricCut[]
+  /** Up to eight colour keys — the strip a person matches against. */
+  swatches: FabricSwatch[]
   photos: Photo[]
   tags: string[]
   createdAt: string
@@ -134,7 +167,7 @@ export interface Fabric {
 }
 
 /** Everything a caller may set. `id`, `cuts`, `photos` and timestamps are the server's. */
-export type FabricInput = Omit<Fabric, 'id' | 'cuts' | 'photos' | 'createdAt' | 'updatedAt'>
+export type FabricInput = Omit<Fabric, 'id' | 'cuts' | 'swatches' | 'photos' | 'createdAt' | 'updatedAt'>
 
 export interface FabricFilters {
   fibre?: string
@@ -144,6 +177,8 @@ export interface FabricFilters {
   tag?: string
   /** "Show me my linings" — a first-class filter, not a tag convention. */
   role?: FabricRole
+  /** A hex colour: fabrics with a swatch near it, matched in OKLab, not by string. */
+  colour?: string
 }
 
 export interface PatternRequirement {

@@ -155,7 +155,9 @@ export function StashScreen() {
   // older link with a bare tag in the first segment still reads as that tag.
   const route = useRoute()
   const kind: Kind = KINDS.some((entry) => entry.key === route.id) ? (route.id as Kind) : 'fabric'
-  const [first, second] = route.rest
+  const [first, second, third] = route.rest
+  // The third segment is a hex colour: "show me cloth like this" (v2-plan §18).
+  const colourFilter = third !== undefined && third !== '' ? third : null
   const roleFilter: FabricRole | null = isClothRole(first) ? first : null
   const tagFilter: string | null = isClothRole(first)
     ? second !== undefined && second !== 'all'
@@ -164,12 +166,16 @@ export function StashScreen() {
     : first !== undefined && first !== 'all'
       ? first
       : null
-  const go = (next: { kind?: Kind; tag?: string | null; role?: FabricRole | null }): void => {
+  const go = (next: { kind?: Kind; tag?: string | null; role?: FabricRole | null; colour?: string | null }): void => {
     const nextKind = next.kind ?? kind
     const nextTag = next.tag === undefined ? tagFilter : next.tag
     const nextRole = next.role === undefined ? roleFilter : next.role
-    // Role first so a tag-only link stays a single segment (`#/stash/notion/jeans`).
-    navigate('stash', nextKind, ...(nextRole || nextTag ? [nextRole ?? 'all', nextTag ?? 'all'] : []))
+    const nextColour = next.colour === undefined ? colourFilter : next.colour
+    // Role first so a tag-only link stays a single segment (`#/stash/notion/jeans`);
+    // a colour adds the third.
+    const segments = nextRole || nextTag || nextColour ? [nextRole ?? 'all', nextTag ?? 'all'] : []
+    if (nextColour) segments.push(nextColour)
+    navigate('stash', nextKind, ...segments)
   }
   const setKind = (next: Kind): void => go({ kind: next })
   const setTagFilter = (next: string | null): void => go({ tag: next })
@@ -178,6 +184,7 @@ export function StashScreen() {
   const query = [
     roleFilter ? `role=${encodeURIComponent(roleFilter)}` : null,
     tagFilter ? `tag=${encodeURIComponent(tagFilter)}` : null,
+    colourFilter ? `colour=${encodeURIComponent(colourFilter)}` : null,
   ]
     .filter(Boolean)
     .join('&')
@@ -308,6 +315,18 @@ export function StashScreen() {
           </button>
         ))}
       </div>
+
+      {kind === 'fabric' && colourFilter && (
+        // A colour filter with no visible control is a trap; say what is on and
+        // offer the way off it (v2-plan §18).
+        <div className="segmented" role="group" aria-label="Filter by colour">
+          <span className="swatch-chip" style={{ background: colourFilter }} aria-hidden="true" />
+          <span className="muted small">cloth near this colour</span>
+          <button type="button" onClick={() => go({ colour: null })}>
+            Clear colour
+          </button>
+        </div>
+      )}
 
       {kind === 'fabric' && (
         // "Show me my linings" — a first-class filter, not a tag convention

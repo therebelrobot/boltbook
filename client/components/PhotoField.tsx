@@ -130,6 +130,8 @@ export function PhotoField({
                   <button type="button" className="photo-adjust" onClick={() => void startAdjust(photo)}>
                     Adjust
                   </button>
+                  {/* What the picture is of: a flat patch of colour, not cloth in the world. */}
+                  {photo.role === 'swatch' && <span className="photo-role">colour</span>}
                 </figure>
               ))}
             </div>

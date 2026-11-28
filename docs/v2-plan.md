@@ -450,6 +450,23 @@ that matches by **OKLab ΔE**, not by string; export and import.
   cheaper work: `ocr.ts` already exists, and reading a card's text is a second caller rather than a
   new engine.
 
+**Built 2026-11-28.** `fabric_swatch` (up to **eight** keys, `#rrggbb` validated on the way in) and
+`photo.role` (`photo` | `swatch`) in migration 15 — two different `role` columns on purpose: `photo.role`
+is what the picture is *of*, `fabric.role` is what the cloth is for. The reader is
+`client/quantise.ts` + `client/swatch.ts`: **deterministic k-means, seeded by farthest point and
+snapped back to a real pixel**, so a key is a colour the cloth has rather than a centroid between two.
+Median cut was tried first and merged two flat patches into a blend on the simplest possible case.
+Keys covering under 2% are dropped as edge pixels between bands.
+
+Near colour is **OKLab ΔE** in `shared/colour.ts`, one definition for the filter, the name autofill
+and the reader. `?colour=#rrggbb` on `GET /api/fabrics` matches any swatch within `0.08`; a word is a
+400, not an empty list. Tapping a key on a fabric filters the stash by it, and the stash says what it
+is filtering on and offers the way off. Names autofill from a 30-word sewing vocabulary with no
+dependency. The accuracy caveat is on the screen, once.
+
+**Not done:** reading the printed code off a swatch card — that is the OCR caller the last decision
+describes, and it is still open.
+
 ---
 
 ## 19. Import a pattern from a URL — M (freesewing.eu included)

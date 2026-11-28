@@ -20,6 +20,7 @@ type Row = Record<string, unknown>
 const TABLES = [
   'fabric',
   'fabric_cut',
+  'fabric_swatch',
   'pattern',
   'pattern_view',
   'pattern_requirement',

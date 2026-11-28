@@ -113,6 +113,13 @@ fabric(id PK, name, fibre, weight, colour, print_type, width_mm,
        -- acquisition date moved OFF the fabric onto fabric_cut; the fabric is
        -- the cloth, and every total is a SUM over its cuts.
 
+fabric_swatch(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
+              hex TEXT, name, source_photo_id FK→photo ON DELETE SET NULL,
+              created_at)
+              -- BUILT 2026-11-28 (migration 15, v2-plan §18): up to eight
+              -- colour keys per fabric. Matched by OKLab ΔE, never by string
+              -- (shared/colour.ts). The source photo is evidence, not the key.
+
 fabric_cut(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
            length_mm, original_length_mm, cost_minor, currency,
            acquired_on, length_pre_wash_mm, length_post_wash_mm, washed_on,
@@ -134,11 +141,15 @@ fabric_cut(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
 fabric_photo(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
              content_type, bytes BLOB, width_px, height_px)
              -- BUILT 2026-11-20 (migration 9, v2-plan §3): generalised to
-             -- photo(id, entity_type, entity_id, position, content_type, bytes BLOB,
-             --       width_px, height_px, created_at) — every record can carry a photo.
-             -- entity_id carries no FK (it addresses six tables), so each repository
-             -- deletes a record's photos explicitly; the fabric routes remain as an
-             -- alias. Existing rows were copied byte-for-byte with entity_type='fabric'.
+             -- photo(id, entity_type, entity_id, position, role, content_type,
+             --       bytes BLOB, width_px, height_px, created_at) — every record
+             -- can carry a photo. entity_id carries no FK (it addresses six
+             -- tables), so each repository deletes a record's photos explicitly;
+             -- the fabric routes remain as an alias. Existing rows were copied
+             -- byte-for-byte with entity_type='fabric'.
+             -- BUILT 2026-11-28 (migration 15): `role` is `photo | swatch` —
+             -- what the picture is *of*. Not `fabric.role`, which is what the
+             -- cloth is for.
 
 pattern(id PK, brand, number, name, format, size_min, size_max, difficulty,
         category, source, year, tried_and_true INTEGER, link_url, notes,
@@ -250,7 +261,11 @@ POST   /api/logout
 POST   /api/passphrase   { currentPassphrase, newPassphrase }
 POST   /api/totp/begin | /api/totp/confirm | /api/totp/disable
 
-GET    /api/fabrics                   list + filters (?fibre=&minLengthMm=&location=&tag=&role=)
+GET    /api/fabrics                   list + filters (?fibre=&minLengthMm=&location=&tag=&role=&colour=)
+POST   /api/fabrics/:id/swatches       a colour key
+PUT    /api/fabrics/:id/swatches/:swatchId
+DELETE /api/fabrics/:id/swatches/:swatchId
+PATCH  /api/photos/:entityType/:id/:photoId   { role: photo | swatch }
 POST   /api/fabrics
 GET    /api/fabrics/:id
 PUT    /api/fabrics/:id

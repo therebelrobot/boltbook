@@ -62,6 +62,33 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return Buffer.concat([length, typeAndData, crc])
 }
 
+/** Vertical bands of colour — a print repeat, or a selvedge seen flat. */
+function bandedPng(width: number, height: number, colours: Array<[number, number, number]>): Buffer {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8
+  header[9] = 2
+  const raw = Buffer.alloc(height * (1 + width * 3))
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 3)
+    raw[rowStart] = 0
+    for (let x = 0; x < width; x += 1) {
+      const band = colours[Math.min(colours.length - 1, Math.floor((x / width) * colours.length))]!
+      const offset = rowStart + 1 + x * 3
+      raw[offset] = band[0]
+      raw[offset + 1] = band[1]
+      raw[offset + 2] = band[2]
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raw)),
+    chunk('IEND', new Uint8Array()),
+  ])
+}
+
 function solidPng(width: number, height: number, [r, g, b]: [number, number, number]): Buffer {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
@@ -145,7 +172,19 @@ async function main(): Promise<void> {
     if (created.name === 'Indigo chambray') chambrayCutId = created.cuts[0]!.id
     // Lengths and prices live on the cut; the fabric is the cloth.
     if (cut) await call(`/api/fabrics/${created.id}/cuts/${created.cuts[0]!.id}`, 'PUT', cut)
-    if (colour) await uploadPhoto(created.id, solidPng(600, 450, colour))
+    if (colour) {
+      // The linen is a print with three colours in it, so reading it has
+      // something to find; the rest are plain cloth.
+      const image =
+        created.name === 'Washed linen'
+          ? bandedPng(600, 450, [
+              [233, 224, 205],
+              [154, 172, 136],
+              [58, 74, 104],
+            ])
+          : solidPng(600, 450, colour)
+      await uploadPhoto(created.id, image)
+    }
   }
   // Roll interfacing is cloth: it has a width and a running length, so it is a
   // fabric with a role, not a counted notion (v2-plan §22).

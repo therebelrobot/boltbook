@@ -23,7 +23,7 @@ const PARENT_TABLES: Record<PhotoEntityType, string> = {
 }
 
 /** Metadata only; the bytes are fetched by id so a list never loads image data. */
-const PHOTO_COLUMNS = `id, entity_type, entity_id, position, content_type, width_px, height_px,
+const PHOTO_COLUMNS = `id, entity_type, entity_id, position, role, content_type, width_px, height_px,
   LENGTH(bytes) AS byte_size, created_at`
 
 /** A sane ceiling: photos are rows, so the database carries them. */
@@ -34,6 +34,8 @@ export interface PhotoInput {
   bytes: Buffer
   widthPx: number | null
   heightPx: number | null
+  /** `swatch` marks a photo *of a colour* (v2-plan §18); default is an ordinary photo. */
+  role?: 'photo' | 'swatch'
 }
 
 const placeholders = (count: number): string => new Array(count).fill('?').join(', ')
@@ -44,6 +46,7 @@ function toPhoto(row: Row): Photo {
     entityType: String(row.entity_type) as PhotoEntityType,
     entityId: String(row.entity_id),
     position: Number(row.position),
+    role: String(row.role) === 'swatch' ? 'swatch' : 'photo',
     contentType: String(row.content_type),
     widthPx: row.width_px === null || row.width_px === undefined ? null : Number(row.width_px),
     heightPx: row.height_px === null || row.height_px === undefined ? null : Number(row.height_px),
@@ -102,10 +105,21 @@ export class PhotoRepository {
     const id = randomUUID()
     this.database
       .prepare(
-        `INSERT INTO photo (id, entity_type, entity_id, position, content_type, bytes, width_px, height_px, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO photo (id, entity_type, entity_id, position, role, content_type, bytes, width_px, height_px, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, entityType, entityId, Number(nextPosition.next), input.contentType, input.bytes, input.widthPx, input.heightPx, nowIso)
+      .run(
+        id,
+        entityType,
+        entityId,
+        Number(nextPosition.next),
+        input.role === 'swatch' ? 'swatch' : 'photo',
+        input.contentType,
+        input.bytes,
+        input.widthPx,
+        input.heightPx,
+        nowIso,
+      )
     this.database
       .prepare(`UPDATE ${PARENT_TABLES[entityType]} SET updated_at = ? WHERE id = ?`)
       .run(nowIso, entityId)
@@ -120,6 +134,16 @@ export class PhotoRepository {
       .get(photoId, entityType, entityId) as Row | undefined
     if (!row) return null
     return { contentType: String(row.content_type), bytes: Buffer.from(row.bytes as Uint8Array) }
+  }
+
+  /** What a photo is of — ordinary, or a flat patch of colour. */
+  setRole(entityType: PhotoEntityType, entityId: string, photoId: string, role: 'photo' | 'swatch'): Photo {
+    const row = this.database
+      .prepare('SELECT 1 AS present FROM photo WHERE id = ? AND entity_type = ? AND entity_id = ?')
+      .get(photoId, entityType, entityId) as Row | undefined
+    if (!row) throw new RecordNotFoundError(`No photo ${photoId} on ${entityType} ${entityId}.`)
+    this.database.prepare('UPDATE photo SET role = ? WHERE id = ?').run(role, photoId)
+    return toPhoto(this.database.prepare(`SELECT ${PHOTO_COLUMNS} FROM photo WHERE id = ?`).get(photoId) as Row)
   }
 
   delete(entityType: PhotoEntityType, entityId: string, photoId: string): void {

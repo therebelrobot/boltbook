@@ -30,6 +30,10 @@ import { DatabaseSync } from 'node:sqlite'
  *     `washed_on`. No backfill: an existing cut has no wash record, and
  *     inventing one would be a measurement nobody took. `length_mm` stays the
  *     remaining length and is post-wash by definition.
+ * 15 — colour swatches: a strip of hex keys per fabric, and a `role` on a
+ *     photo (`photo` | `swatch`) so a photo *of a colour* is distinguished from
+ *     cloth in the world. Deliberately two different `role` columns: `photo.role`
+ *     is what the picture is of, `fabric.role` is what the cloth is for.
  * 14 — a role on fabric: `garment | lining | interfacing | interlining |
  *     canvas | backing | muslin | other`, default `garment`. The same
  *     vocabulary replaces `pattern_requirement.role`, whose `main` is renamed
@@ -496,6 +500,22 @@ export const MIGRATIONS: string[] = [
    // cloth until someone says otherwise.
    `ALTER TABLE fabric ADD COLUMN role TEXT NOT NULL DEFAULT 'garment';
     UPDATE pattern_requirement SET role = 'garment' WHERE role = 'main';`,
+
+   // The colours the cloth actually is, as keys a filter can use. `photo.role`
+   // is what the picture is *of* — a swatch is a flat patch of colour — and is
+   // not the same thing as `fabric.role`, which is what the cloth is for.
+   `ALTER TABLE photo ADD COLUMN role TEXT NOT NULL DEFAULT 'photo';
+
+    CREATE TABLE fabric_swatch (
+      id              TEXT PRIMARY KEY,
+      fabric_id       TEXT NOT NULL REFERENCES fabric(id) ON DELETE CASCADE,
+      position        INTEGER NOT NULL,
+      hex             TEXT NOT NULL,
+      name            TEXT,
+      source_photo_id TEXT REFERENCES photo(id) ON DELETE SET NULL,
+      created_at      TEXT NOT NULL
+    );
+    CREATE INDEX fabric_swatch_fabric_idx ON fabric_swatch(fabric_id, position);`,
 ]
 
 export type Database = DatabaseSync
