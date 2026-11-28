@@ -27,6 +27,7 @@ const DELETE_ORDER = [
   'project_notion',
   'project',
   'photo',
+  'fabric_swatch',
   'fabric_cut',
   'pattern_file',
   'pattern_requirement',
@@ -167,6 +168,12 @@ export function importExport(database: Database, zip: Buffer): ImportResult {
       photoCount += 1
     }
     counts.photo = photoCount
+
+    // Swatches point at the photo they were read from, so they come after the
+    // photo rows exist; an export without them (before migration 15) has none.
+    const swatchRows = Array.isArray(tables.fabric_swatch) ? tables.fabric_swatch! : []
+    for (const row of swatchRows) insert('fabric_swatch', row)
+    counts.fabric_swatch = swatchRows.length
 
     // Pattern files: metadata from the JSON, PDF and thumbnail bytes from their
     // entries. A row without its PDF entry is skipped rather than half-written.

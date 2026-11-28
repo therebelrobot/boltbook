@@ -17,6 +17,7 @@ import { ToolRepository } from './repositories/tools'
 import { ProjectRepository } from './repositories/projects'
 import { TagsRepository } from './repositories/tags'
 import { PhotoRepository, isPhotoEntityType, type PhotoEntityType } from './repositories/photos'
+import { normaliseHex } from '../shared/colour'
 import { searchAll } from './repositories/search'
 import { buildExportZip } from './export'
 import { importExport } from './import'
@@ -44,9 +45,12 @@ import {
   allocationsInputSchema,
   fabricCutInputSchema,
   fabricInputSchema,
+  fabricSwatchInputSchema,
+  fabricSwatchUpdateSchema,
   loginRequestSchema,
   notionInputSchema,
   passphraseChangeRequestSchema,
+  photoRoleSchema,
   passphraseConfirmationSchema,
   patternInputSchema,
   patternRequirementInputSchema,
@@ -499,6 +503,12 @@ export function createApplication(dependencies: ApplicationDependencies) {
     }
     const tag = context.req.query('tag')
     if (tag) filters.tag = tag
+    const colour = context.req.query('colour')
+    if (colour) {
+      const hex = normaliseHex(colour)
+      if (!hex) throw new RecordValidationError('colour must be a #rrggbb value.')
+      filters.colour = hex
+    }
     const role = context.req.query('role')
     if (role) {
       // One vocabulary with a pattern's requirement; an unknown role is a 400.
@@ -546,6 +556,24 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.json({ ok: true })
   })
 
+  // Colour keys — the strip a person matches against, and the form a colour
+  // filter can use (v2-plan §18).
+
+  app.post('/api/fabrics/:fabricId/swatches', async (context) => {
+    const input = await readJsonBody(context, fabricSwatchInputSchema)
+    return context.json(fabrics.addSwatch(context.req.param('fabricId'), input, nowIso()), 201)
+  })
+
+  app.put('/api/fabrics/:fabricId/swatches/:swatchId', async (context) => {
+    const input = await readJsonBody(context, fabricSwatchUpdateSchema)
+    return context.json(fabrics.replaceSwatch(context.req.param('fabricId'), context.req.param('swatchId'), input, nowIso()))
+  })
+
+  app.delete('/api/fabrics/:fabricId/swatches/:swatchId', (context) => {
+    fabrics.deleteSwatch(context.req.param('fabricId'), context.req.param('swatchId'), nowIso())
+    return context.json({ ok: true })
+  })
+
   app.delete('/api/fabrics/:fabricId', (context) => {
     fabrics.delete(context.req.param('fabricId'))
     return context.json({ ok: true })
@@ -569,7 +597,19 @@ export function createApplication(dependencies: ApplicationDependencies) {
     const bytes = Buffer.from(await context.req.arrayBuffer())
     if (bytes.byteLength === 0) throw new RecordValidationError('The photo is empty.')
     if (bytes.byteLength > MAX_PHOTO_BYTES) throw new RecordValidationError('The photo is larger than 8 MB.')
-    return { contentType, bytes, widthPx: optionalIntegerQuery(context, 'widthPx', 20_000), heightPx: optionalIntegerQuery(context, 'heightPx', 20_000) }
+    // A swatch is a photo *of a colour* — a selvedge or a flat print — rather
+    // than cloth in the world (v2-plan §18).
+    const requestedRole = context.req.query('role')
+    if (requestedRole !== undefined && requestedRole !== 'photo' && requestedRole !== 'swatch') {
+      throw new RecordValidationError('role must be photo or swatch.')
+    }
+    return {
+      contentType,
+      bytes,
+      widthPx: optionalIntegerQuery(context, 'widthPx', 20_000),
+      heightPx: optionalIntegerQuery(context, 'heightPx', 20_000),
+      role: (requestedRole ?? 'photo') as 'photo' | 'swatch',
+    }
   }
 
   const addPhoto = async (context: Context, entityType: PhotoEntityType) => {
@@ -593,6 +633,19 @@ export function createApplication(dependencies: ApplicationDependencies) {
   }
 
   app.post('/api/photos/:entityType/:entityId', (context) => addPhoto(context, photoEntityType(context)))
+
+  /** What the photo is of — ordinary, or a flat patch of colour. */
+  app.patch('/api/photos/:entityType/:entityId/:photoId', async (context) => {
+    const input = await readJsonBody(context, photoRoleSchema)
+    return context.json(
+      photos.setRole(
+        photoEntityType(context),
+        context.req.param('entityId') ?? '',
+        context.req.param('photoId') ?? '',
+        input.role,
+      ),
+    )
+  })
   app.get('/api/photos/:entityType/:entityId/:photoId', (context) => readPhoto(context, photoEntityType(context)))
   app.delete('/api/photos/:entityType/:entityId/:photoId', (context) => removePhoto(context, photoEntityType(context)))
 

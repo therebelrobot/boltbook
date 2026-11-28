@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, photoUrl, uploadPhoto } from '../api'
+import { ColoursEditor } from '../components/ColoursEditor'
 import { CutsEditor } from '../components/CutsEditor'
 import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
@@ -11,7 +12,7 @@ import { unitLabel } from '../units'
 import { useUnit } from '../unitPreference'
 import { STASH_KINDS, type StashKindConfig } from '../fields'
 import { displayField } from '../formValues'
-import type { FabricCut, Photo } from '../../shared/model'
+import type { FabricCut, FabricSwatch, Photo } from '../../shared/model'
 
 type Record_ = Record<string, unknown>
 
@@ -196,6 +197,15 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
       </dl>
 
       {kind === 'fabric' && <CutsEditor fabricId={id} cuts={(record.cuts as FabricCut[] | undefined) ?? []} onChanged={() => void reload()} />}
+
+      {kind === 'fabric' && (
+        <ColoursEditor
+          fabricId={id}
+          swatches={(record.swatches as FabricSwatch[] | undefined) ?? []}
+          photos={photos}
+          onChanged={() => void reload()}
+        />
+      )}
 
       {kind === 'fabric' && fraction !== null && (
         <div className="meter" role="img" aria-label={`${Math.round(fraction * 100)}% remaining`}>

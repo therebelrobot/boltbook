@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '../database'
-import type { Fabric, FabricCut, FabricCutInput, FabricFilters, FabricInput } from '../../shared/model'
+import type { Fabric, FabricCut, FabricCutInput, FabricFilters, FabricInput, FabricSwatch, FabricSwatchInput } from '../../shared/model'
+import { deltaE, hexToOklab, normaliseHex } from '../../shared/colour'
 import { TagsRepository } from './tags'
 import { PhotoRepository } from './photos'
 import { RecordConflictError, RecordNotFoundError, RecordValidationError } from '../errors'
@@ -9,6 +10,14 @@ type Row = Record<string, unknown>
 
 const COLUMNS = `id, name, role, fibre, weight, width_mm, colour, print_type, source,
   location, care, notes, artist, repurchase_url, created_at, updated_at`
+
+const SWATCH_COLUMNS = `id, fabric_id, position, hex, name, source_photo_id, created_at`
+
+/** A fabric shows up to eight keys — a strip you can hold in your head. */
+export const MAX_SWATCHES_PER_FABRIC = 8
+
+/** How near a colour counts as "that one" for the stash filter. ~4 JNDs. */
+export const NEAR_COLOUR_DELTA = 0.08
 
 const CUT_COLUMNS = `id, fabric_id, position, length_mm, original_length_mm,
   length_pre_wash_mm, length_post_wash_mm, washed_on, cost_minor,
@@ -36,7 +45,19 @@ function toCut(row: Row): FabricCut {
   }
 }
 
-function toFabric(row: Row, cuts: FabricCut[], photos: Fabric['photos'], tags: string[]): Fabric {
+function toSwatch(row: Row): FabricSwatch {
+  return {
+    id: String(row.id),
+    fabricId: String(row.fabric_id),
+    position: Number(row.position),
+    hex: String(row.hex),
+    name: nullableText(row.name),
+    sourcePhotoId: nullableText(row.source_photo_id),
+    createdAt: String(row.created_at),
+  }
+}
+
+function toFabric(row: Row, cuts: FabricCut[], swatches: FabricSwatch[], photos: Fabric['photos'], tags: string[]): Fabric {
   return {
     id: String(row.id),
     name: String(row.name),
@@ -53,6 +74,7 @@ function toFabric(row: Row, cuts: FabricCut[], photos: Fabric['photos'], tags: s
     repurchaseUrl: nullableText(row.repurchase_url),
     notes: nullableText(row.notes),
     cuts,
+    swatches,
     photos,
     tags,
     createdAt: String(row.created_at),
@@ -120,6 +142,20 @@ export class FabricRepository {
     return byFabric
   }
 
+  #swatchesFor(fabricIds: string[]): Map<string, FabricSwatch[]> {
+    const byFabric = new Map<string, FabricSwatch[]>()
+    for (const id of fabricIds) byFabric.set(id, [])
+    if (fabricIds.length === 0) return byFabric
+    const rows = this.database
+      .prepare(
+        `SELECT ${SWATCH_COLUMNS} FROM fabric_swatch WHERE fabric_id IN (${placeholders(fabricIds.length)})
+          ORDER BY position ASC, created_at ASC`,
+      )
+      .all(...fabricIds) as Row[]
+    for (const row of rows) byFabric.get(String(row.fabric_id))?.push(toSwatch(row))
+    return byFabric
+  }
+
   /** The fabric's remaining length is the sum of its cuts — the one truth, derived. */
   #remainingExpr = `(SELECT COALESCE(SUM(length_mm), 0) FROM fabric_cut WHERE fabric_id = fabric.id)`
 
@@ -155,11 +191,20 @@ export class FabricRepository {
       .all(...parameters) as Row[]
     const ids = rows.map((row) => String(row.id))
     const cuts = this.#cutsFor(ids)
+    const swatches = this.#swatchesFor(ids)
     const photos = this.photos.listFor('fabric', ids)
     const tags = this.tags.namesFor('fabric', ids)
-    return rows.map((row) =>
-      toFabric(row, cuts.get(String(row.id)) ?? [], photos.get(String(row.id)) ?? [], tags.get(String(row.id)) ?? []),
-    )
+    return rows
+      .map((row) =>
+        toFabric(
+          row,
+          cuts.get(String(row.id)) ?? [],
+          swatches.get(String(row.id)) ?? [],
+          photos.get(String(row.id)) ?? [],
+          tags.get(String(row.id)) ?? [],
+        ),
+      )
+      .filter((fabric) => this.#matchesColour(fabric, filters.colour))
   }
 
   get(id: string): Fabric | null {
@@ -168,6 +213,7 @@ export class FabricRepository {
     return toFabric(
       row,
       this.#cutsFor([id]).get(id) ?? [],
+      this.#swatchesFor([id]).get(id) ?? [],
       this.photos.listFor('fabric', [id]).get(id) ?? [],
       this.tags.namesFor('fabric', [id]).get(id) ?? [],
     )
@@ -277,6 +323,73 @@ export class FabricRepository {
     this.database.prepare('DELETE FROM project_cut WHERE cut_id = ?').run(cut.id)
     this.database.prepare('DELETE FROM fabric_cut WHERE id = ?').run(cut.id)
     this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+  }
+
+  // ---------- swatches ----------
+
+  /**
+   * The strip, read as colours rather than strings: a filter for "that green"
+   * matches by OKLab distance (v2-plan §18). Filtering in JS keeps one
+   * definition of "near" for the filter, the name autofill and the reader.
+   */
+  #matchesColour(fabric: Fabric, colour: string | undefined): boolean {
+    if (!colour) return true
+    const target = hexToOklab(colour)
+    if (!target) return false
+    return fabric.swatches.some((swatch) => {
+      const candidate = hexToOklab(swatch.hex)
+      return candidate !== null && deltaE(target, candidate) <= NEAR_COLOUR_DELTA
+    })
+  }
+
+  addSwatch(fabricId: string, input: FabricSwatchInput, nowIso: string): FabricSwatch {
+    this.#require(fabricId)
+    const hex = normaliseHex(input.hex)
+    if (!hex) throw new RecordValidationError('A swatch must be a #rrggbb colour.')
+    const countRow = this.database
+      .prepare('SELECT COUNT(*) AS n FROM fabric_swatch WHERE fabric_id = ?')
+      .get(fabricId) as Row
+    if (Number(countRow.n) >= MAX_SWATCHES_PER_FABRIC) {
+      throw new RecordConflictError(`A fabric holds at most ${MAX_SWATCHES_PER_FABRIC} colours.`)
+    }
+    const nextPosition = this.database
+      .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM fabric_swatch WHERE fabric_id = ?')
+      .get(fabricId) as Row
+    const id = randomUUID()
+    this.database
+      .prepare(
+        `INSERT INTO fabric_swatch (id, fabric_id, position, hex, name, source_photo_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, fabricId, Number(nextPosition.next), hex, input.name, input.sourcePhotoId, nowIso)
+    this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+    return this.#swatch(fabricId, id)
+  }
+
+  replaceSwatch(fabricId: string, swatchId: string, input: { hex?: string; name?: string | null }, nowIso: string): FabricSwatch {
+    this.#require(fabricId)
+    const swatch = this.#swatch(fabricId, swatchId)
+    const hex = input.hex === undefined ? swatch.hex : normaliseHex(input.hex)
+    if (!hex) throw new RecordValidationError('A swatch must be a #rrggbb colour.')
+    const name = input.name === undefined ? swatch.name : input.name
+    this.database.prepare('UPDATE fabric_swatch SET hex = ?, name = ? WHERE id = ?').run(hex, name, swatch.id)
+    this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+    return this.#swatch(fabricId, swatchId)
+  }
+
+  deleteSwatch(fabricId: string, swatchId: string, nowIso: string): void {
+    this.#require(fabricId)
+    this.#swatch(fabricId, swatchId)
+    this.database.prepare('DELETE FROM fabric_swatch WHERE id = ?').run(swatchId)
+    this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+  }
+
+  #swatch(fabricId: string, swatchId: string): FabricSwatch {
+    const row = this.database
+      .prepare(`SELECT ${SWATCH_COLUMNS} FROM fabric_swatch WHERE id = ? AND fabric_id = ?`)
+      .get(swatchId, fabricId) as Row | undefined
+    if (!row) throw new RecordNotFoundError(`No swatch ${swatchId} on fabric ${fabricId}.`)
+    return toSwatch(row)
   }
 
   /** A cut belongs to exactly one fabric, and cannot move. */

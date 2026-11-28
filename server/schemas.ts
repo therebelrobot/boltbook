@@ -15,6 +15,28 @@ const optionalCost = nullable(z.number().int().min(0).max(1_000_000_000))
 const optionalCurrency = nullable(z.string().trim().length(3))
 const optionalDate = nullable(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'))
 
+/** A hex colour, validated by shape here and by the colour maths on the way in. */
+const hexColour = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Use #rrggbb.')
+
+export const fabricSwatchInputSchema = z.object({
+  hex: hexColour,
+  name: nullable(z.string().trim().max(60)),
+  sourcePhotoId: nullable(z.string().trim().min(1).max(64)),
+})
+
+export const fabricSwatchUpdateSchema = z.object({
+  hex: hexColour.optional(),
+  name: nullable(z.string().trim().max(60)).optional(),
+})
+
+export const photoRoleSchema = z.object({
+  // What the picture is of; `fabric.role` is a different question (v2-plan §18).
+  role: z.enum(['photo', 'swatch']),
+})
+
 /** Tags are sent as names; the store creates any that do not exist yet. */
 const tagList = z.array(z.string().trim().min(1).max(60)).max(30).default([])
 
