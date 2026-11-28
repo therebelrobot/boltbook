@@ -11,10 +11,20 @@
  * all. If both fail the message says so, rather than surfacing a decode error.
  */
 
+import { cropScale, normalizeTurns, rotatedSize, sourcePlacement, type CropRect, type QuarterTurns } from './crop'
+
 export interface PreparedPhoto {
   blob: Blob
   widthPx: number
   heightPx: number
+}
+
+/** Crop and quarter turns are applied in the *same* re-encode as the downscale. */
+export interface PreparePhotoOptions {
+  crop?: CropRect | null
+  turns?: QuarterTurns
+  maximumEdge?: number
+  quality?: number
 }
 
 interface DecodedImage {
@@ -24,7 +34,7 @@ interface DecodedImage {
   release(): void
 }
 
-async function decodeImage(file: File): Promise<DecodedImage> {
+async function decodeImage(file: Blob): Promise<DecodedImage> {
   if (typeof createImageBitmap === 'function') {
     try {
       const bitmap = await createImageBitmap(file)
@@ -59,19 +69,38 @@ async function decodeImage(file: File): Promise<DecodedImage> {
   }
 }
 
-export async function preparePhoto(file: File, maximumEdge = 2000, quality = 0.8): Promise<PreparedPhoto> {
+/**
+ * One decode, one encode. Crop, quarter turns, downscale and the EXIF strip all
+ * happen in this single pass, so the photo is never compressed twice
+ * (v2-plan §13). The browser already applied EXIF orientation when decoding, so
+ * a phone photo arrives upright and the manual turns are from there.
+ */
+export async function preparePhoto(file: Blob, options: PreparePhotoOptions = {}): Promise<PreparedPhoto> {
+  const maximumEdge = options.maximumEdge ?? 2000
+  const quality = options.quality ?? 0.8
+  const turns = normalizeTurns(options.turns ?? 0)
   const decoded = await decodeImage(file)
   try {
-    const scale = Math.min(1, maximumEdge / Math.max(decoded.width, decoded.height))
-    const widthPx = Math.max(1, Math.round(decoded.width * scale))
-    const heightPx = Math.max(1, Math.round(decoded.height * scale))
+    const frame = rotatedSize(decoded.width, decoded.height, turns)
+    const crop = options.crop ?? { x: 0, y: 0, width: frame.width, height: frame.height }
+    const scale = cropScale(crop, maximumEdge)
+    const widthPx = Math.max(1, Math.round(crop.width * scale))
+    const heightPx = Math.max(1, Math.round(crop.height * scale))
 
     const canvas = document.createElement('canvas')
     canvas.width = widthPx
     canvas.height = heightPx
     const context = canvas.getContext('2d')
     if (!context) throw new Error('This browser cannot prepare images.')
-    decoded.draw(context, widthPx, heightPx)
+
+    const placement = sourcePlacement(turns, decoded.width, decoded.height)
+    context.scale(scale, scale)
+    context.translate(-crop.x, -crop.y)
+    context.translate(placement.originX, placement.originY)
+    context.rotate(placement.rotation)
+    // Draw at natural size: the context transform does the scaling, so the
+    // rotation happens on the full-resolution source rather than a shrunk copy.
+    decoded.draw(context, decoded.width, decoded.height)
 
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality))
     if (!blob) throw new Error('Could not encode the photo.')
