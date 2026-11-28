@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { api, patternThumbnailUrl, photoUrl, uploadPhoto } from '../api'
+import { api, patternThumbnailUrl, photoUrl, uploadPatternFile, uploadPatternThumbnail, uploadPhoto } from '../api'
 import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
 import { PatternFileField } from '../components/PatternFileField'
@@ -11,6 +11,8 @@ import { parseEnvelope, type EnvelopeSuggestion } from '../envelope'
 import { PATTERN_FIELDS } from '../fields'
 import { joinMeta } from '../format'
 import { recognizeEnvelope, type OcrWorkerHandle } from '../ocr'
+import { extractPdfText, inspectPdf } from '../pdf'
+import { PDF_PAGES_READ, firstTenableText, pdfCoverage, suggestionFromPdf, type CaptureSource } from '../patternCapture'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import type { Pattern } from '../../shared/model'
 
@@ -24,13 +26,15 @@ const STAGE_LABELS: Record<string, string> = {
 }
 
 type ScanState =
-  | { phase: 'reading'; previewUrl: string; progress: number; status: string }
+  | { phase: 'reading'; previewUrl: string; progress: number; status: string; source: CaptureSource }
   | {
       phase: 'review'
       previewUrl: string
       suggestion: EnvelopeSuggestion
       text: string
+      /** OCR's own confidence, or the coverage of a PDF's fields. */
       confidence: number
+      source: CaptureSource
     }
 
 type ReviewScan = Extract<ScanState, { phase: 'review' }>
@@ -38,20 +42,27 @@ type ReviewScan = Extract<ScanState, { phase: 'review' }>
 function ScanPreview({ scan }: { scan: ReviewScan }) {
   return (
     <div className="scan-preview">
-      <img src={scan.previewUrl} alt="The pattern envelope" />
-      <p className="muted small">Read on this device. The photo is not uploaded.</p>
+      <img src={scan.previewUrl} alt={scan.source === 'pdf' ? "The pattern's first page" : 'The pattern envelope'} />
+      <p className="muted small">
+        {scan.source === 'pdf'
+          ? 'Read on this device. The PDF stays on your instance.'
+          : 'Read on this device. The photo becomes the cover.'}
+      </p>
     </div>
   )
 }
 
 function ScanDetails({ scan }: { scan: ReviewScan }) {
   const confidence = Math.round(scan.confidence)
+  const low = confidence < 65
   return (
     <div className="scan-details">
-      <p className={confidence < 65 ? 'warn-line' : 'muted'}>
-        {confidence < 65
-          ? `Low confidence (${confidence}%). Check every field before saving.`
-          : `Read with ${confidence}% confidence.`}
+      <p className={low ? 'warn-line' : 'muted'}>
+        {scan.source === 'pdf'
+          ? `Read ${confidence}% of the form from the PDF's text. Check every field before saving.`
+          : low
+            ? `Low confidence (${confidence}%). Check every field before saving.`
+            : `Read with ${confidence}% confidence.`}
       </p>
       {scan.suggestion.views.length > 0 && (
         <p className="muted">
@@ -59,7 +70,7 @@ function ScanDetails({ scan }: { scan: ReviewScan }) {
         </p>
       )}
       <details>
-        <summary>Text read from the envelope</summary>
+        <summary>Text read</summary>
         <pre className="scan-text">{scan.text.trim() || 'No text was found.'}</pre>
       </details>
     </div>
@@ -75,6 +86,7 @@ export function PatternsScreen() {
   const [scan, setScan] = useState<ScanState | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const scanInputRef = useRef<HTMLInputElement>(null)
+  const pdfInputRef = useRef<HTMLInputElement>(null)
   const scanRun = useRef(0)
   const scanWorker = useRef<OcrWorkerHandle | null>(null)
   const scanPreview = useRef<string | null>(null)
@@ -84,6 +96,14 @@ export function PatternsScreen() {
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const photoTargetRef = useRef<string | null>(null)
+  // The PDF: the artifact the record was made from, kept as the owned file.
+  const [pendingPdf, setPendingPdf] = useState<{
+    file: File
+    pageCount: number | null
+    thumbnail: Blob | null
+    thumbnailWidthPx: number
+    thumbnailHeightPx: number
+  } | null>(null)
 
   const editRecord = sheet?.mode === 'edit' ? (items?.find((item) => item.id === sheet.id) ?? null) : null
   const record = sheet?.mode === 'scan' && scan?.phase === 'review' ? scan.suggestion : editRecord
@@ -95,6 +115,7 @@ export function PatternsScreen() {
     }
     setScan(null)
     setSheet(null)
+    setPendingPdf(null)
   }
 
   const cancelScan = (): void => {
@@ -109,6 +130,12 @@ export function PatternsScreen() {
     scanInputRef.current?.click()
   }
 
+  const openPdf = (): void => {
+    setScanError(null)
+    pdfInputRef.current?.click()
+  }
+
+  /** A photo of the pattern: read for the form, and kept as the cover. */
   const onScanFile = async (file: File | null): Promise<void> => {
     if (!file) return
     setScanError(null)
@@ -117,7 +144,7 @@ export function PatternsScreen() {
       const prepared = await preparePhoto(file)
       const previewUrl = URL.createObjectURL(prepared.blob)
       scanPreview.current = previewUrl
-      setScan({ phase: 'reading', previewUrl, progress: 0, status: 'loading tesseract core' })
+      setScan({ phase: 'reading', previewUrl, progress: 0, status: 'loading tesseract core', source: 'photo' })
 
       const result = await recognizeEnvelope(prepared.blob, {
         onProgress: (status, progress) => {
@@ -131,12 +158,16 @@ export function PatternsScreen() {
 
       if (run !== scanRun.current) return
       const suggestion = parseEnvelope(result.text)
+      // The photo that produced the record is kept: it becomes the cover.
+      setPendingPrepared(prepared)
+      setPendingPhoto(file)
       setScan({
         phase: 'review',
         previewUrl,
         suggestion,
         text: result.text,
         confidence: result.confidence,
+        source: 'photo',
       })
       setSheet({ mode: 'scan' })
     } catch (caught) {
@@ -145,6 +176,51 @@ export function PatternsScreen() {
       closeScan()
     } finally {
       if (run === scanRun.current) scanWorker.current = null
+    }
+  }
+
+  /**
+   * A PDF: its own text fills the form and the file itself is the artifact —
+   * the pattern's owned PDF, with its page count and a first-page thumbnail.
+   */
+  const onPdfFile = async (file: File | null): Promise<void> => {
+    if (!file) return
+    setScanError(null)
+    const run = ++scanRun.current
+    try {
+      // pdf.js **transfers** the buffer it reads, which detaches it — so each
+      // reader gets its own copy. Sharing one buffer fails on the second read
+      // with "ArrayBuffer at index 0 is already detached".
+      const [pages, inspection] = await Promise.all([
+        extractPdfText(await file.arrayBuffer(), PDF_PAGES_READ),
+        inspectPdf(await file.arrayBuffer()),
+      ])
+      if (run !== scanRun.current) return
+
+      const text = firstTenableText(pages)
+      const suggestion = suggestionFromPdf(text)
+      const previewUrl = inspection.thumbnail ? URL.createObjectURL(inspection.thumbnail) : URL.createObjectURL(file)
+      scanPreview.current = previewUrl
+      setPendingPdf({
+        file,
+        pageCount: inspection.pageCount,
+        thumbnail: inspection.thumbnail,
+        thumbnailWidthPx: inspection.thumbnailWidthPx,
+        thumbnailHeightPx: inspection.thumbnailHeightPx,
+      })
+      setScan({
+        phase: 'review',
+        previewUrl,
+        suggestion,
+        text,
+        confidence: pdfCoverage(suggestion),
+        source: 'pdf',
+      })
+      setSheet({ mode: 'scan' })
+    } catch (caught) {
+      if (run !== scanRun.current) return
+      setScanError(caught instanceof Error ? caught.message : 'Could not read that PDF.')
+      closeScan()
     }
   }
 
@@ -192,6 +268,34 @@ export function PatternsScreen() {
           toast({ message: 'Pattern saved, but its views could not be added. Add them by hand.' })
         }
       }
+      // The artifact the record was made from is kept: the photo as the cover,
+      // the PDF as the owned file. A failure here leaves a complete pattern and
+      // says so — the file can be attached from the pattern afterwards.
+      try {
+        if (pendingPdf) {
+          const uploaded = await uploadPatternFile(created.id, pendingPdf.file, pendingPdf.pageCount)
+          if (pendingPdf.thumbnail) {
+            await uploadPatternThumbnail(
+              created.id,
+              uploaded.id,
+              pendingPdf.thumbnail,
+              pendingPdf.thumbnailWidthPx,
+              pendingPdf.thumbnailHeightPx,
+            )
+          }
+        } else if (pendingPrepared) {
+          await uploadPhoto('pattern', created.id, pendingPrepared.blob, pendingPrepared.widthPx, pendingPrepared.heightPx)
+        }
+      } catch {
+        toast({
+          message: pendingPdf
+            ? 'Pattern saved, but the PDF did not upload. Attach it from the pattern.'
+            : 'Pattern saved, but the cover did not upload. Add it from the pattern.',
+        })
+      }
+      setPendingPrepared(null)
+      setPendingPhoto(null)
+      setPendingPdf(null)
       await reload()
       return
     }
@@ -218,7 +322,14 @@ export function PatternsScreen() {
     else setSheet(null)
   }
 
-  const title = sheet?.mode === 'edit' ? 'Edit pattern' : sheet?.mode === 'scan' ? 'Review the envelope' : 'New pattern'
+  const title =
+    sheet?.mode === 'edit'
+      ? 'Edit pattern'
+      : sheet?.mode === 'scan'
+        ? scan?.source === 'pdf'
+          ? 'Review the PDF'
+          : 'Review the envelope'
+        : 'New pattern'
 
   return (
     <>
@@ -231,7 +342,10 @@ export function PatternsScreen() {
         <div className="empty">
           <p>No patterns yet.</p>
           <button type="button" className="button primary" onClick={openScan}>
-            Scan an envelope
+            Take a photo
+          </button>
+          <button type="button" className="button" onClick={openPdf}>
+            Choose a PDF
           </button>
           <button type="button" className="button" onClick={() => setSheet({ mode: 'create' })}>
             Add one by hand
@@ -241,7 +355,10 @@ export function PatternsScreen() {
         <>
           <div className="scan-actions">
             <button type="button" className="button" onClick={openScan}>
-              Scan an envelope
+              Take a photo
+            </button>
+            <button type="button" className="button" onClick={openPdf}>
+              Choose a PDF
             </button>
             <span className="muted small">Reads on this device.</span>
           </div>
@@ -261,7 +378,9 @@ export function PatternsScreen() {
                     width={44}
                     height={44}
                   />
-                ) : pattern.file ? (
+                ) : pattern.file?.thumbnail ? (
+                  // Only when there is one: a PDF may be stored without a
+                  // thumbnail, and asking for it anyway is a 404 in the row.
                   <img
                     className="swatch"
                     src={patternThumbnailUrl(pattern.id, pattern.file.id)}
@@ -320,11 +439,23 @@ export function PatternsScreen() {
         }}
       />
 
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0] ?? null
+          event.target.value = ''
+          void onPdfFile(file)
+        }}
+      />
+
       {scan?.phase === 'reading' && (
-        <Sheet title="Reading the envelope" onClose={cancelScan}>
+        <Sheet title={scan.source === 'pdf' ? 'Reading the PDF' : 'Reading the envelope'} onClose={cancelScan}>
           <div className="scan-progress">
             <img src={scan.previewUrl} alt="" />
-            <p className="scan-stage">{STAGE_LABELS[scan.status] ?? 'Reading the envelope…'}</p>
+            <p className="scan-stage">{STAGE_LABELS[scan.status] ?? 'Reading…'}</p>
             <div
               className="meter"
               role="progressbar"
@@ -334,26 +465,13 @@ export function PatternsScreen() {
             >
               <div className="remaining" style={{ width: `${Math.round(scan.progress * 100)}%` }} />
             </div>
-            <p className="muted small">This runs on your device. The photo is not uploaded.</p>
+            <p className="muted small">This runs on your device. Nothing is uploaded until you save.</p>
             <button type="button" className="button" onClick={cancelScan}>
               Cancel
             </button>
           </div>
         </Sheet>
       )}
-
-      <input
-        ref={photoInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        style={{ display: 'none' }}
-        onChange={(event) => {
-          const file = event.target.files?.[0] ?? null
-          event.target.value = ''
-          void onPhotoChosen(file)
-        }}
-      />
 
       {sheet && (
         <EntitySheet
@@ -363,30 +481,9 @@ export function PatternsScreen() {
           record={record as Record<string, unknown> | null}
           onSave={save}
           onDelete={sheet.mode === 'edit' ? remove : undefined}
-          onClose={() => {
-            closeSheet()
-            setPendingPhoto(null)
-            setPendingPrepared(null)
-          }}
+          onClose={closeSheet}
           leading={
-            sheet.mode === 'scan' && scan?.phase === 'review' ? (
-              <ScanPreview scan={scan} />
-            ) : (
-              <>
-                <PhotoField
-                  entityType="pattern"
-                  entityId={sheet.mode === 'edit' ? sheet.id : null}
-                  photos={editRecord?.photos ?? []}
-                  pendingFile={pendingPhoto}
-                  pendingPrepared={pendingPrepared}
-                  onPendingFile={setPendingPhoto}
-                  onPendingPrepared={setPendingPrepared}
-                  onChanged={() => void reload()}
-                  onRequestPhoto={requestPhoto}
-                />
-                {photoError && <p className="error">{photoError}</p>}
-              </>
-            )
+            sheet.mode === 'scan' && scan?.phase === 'review' ? <ScanPreview scan={scan} /> : undefined
           }
         >
           {sheet.mode === 'edit' && editRecord ? (
