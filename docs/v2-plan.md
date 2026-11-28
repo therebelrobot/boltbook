@@ -285,6 +285,15 @@ keep in step. Caveat to protect: EXIF orientation must be **applied** on decode 
 rotation, or a phone photo comes back sideways twice — today's `drawImage` path gets that from the
 browser, and the cropper must not regress it.
 
+**Built 2026-11-28.** Destructive, as leaned. `preparePhoto` takes `{ crop, turns }` and does crop,
+quarter turns, downscale and the EXIF strip in **one** re-encode. The geometry is `client/crop.ts`
+(pure, 11 tests): a turn is a *placement* — where the source's origin goes and how far it rotates —
+and the preview and the upload replay the same placement, so what is framed is what is saved. Free,
+Square and a 4:1 Strip; pinch left out. Replacing uploads then deletes, so a failed upload keeps the
+original. The generic photo routes mean every record gets it, not only fabric. Verified live: a
+600 × 450 photo turned and cropped square saved 450 × 450 and the old id 404'd; a photo framed
+before upload saved 480 × 480 on the new record.
+
 ---
 
 ## 14. Repurchase link and artist — S

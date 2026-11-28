@@ -5,7 +5,7 @@ import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
 import { useToast } from '../components/Toast'
 import { navigate } from '../router'
-import { preparePhoto } from '../photo'
+import { preparePhoto, type PreparedPhoto } from '../photo'
 import { fabricOriginal, fabricRemaining, remainingFraction } from '../format'
 import { unitLabel } from '../units'
 import { useUnit } from '../unitPreference'
@@ -34,6 +34,7 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
   const [error, setError] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'edit' | null>(null)
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
+  const [pendingPrepared, setPendingPrepared] = useState<PreparedPhoto | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
 
@@ -73,10 +74,11 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
 
   const save = async (values: Record_): Promise<void> => {
     await api(`${config.path}/${id}`, { method: 'PUT', body: values })
-    if (pendingPhoto) {
-      const prepared = await preparePhoto(pendingPhoto)
+    const prepared = pendingPrepared ?? (pendingPhoto ? await preparePhoto(pendingPhoto) : null)
+    if (prepared) {
       await uploadPhoto(kind, id, prepared.blob, prepared.widthPx, prepared.heightPx)
       setPendingPhoto(null)
+      setPendingPrepared(null)
     }
     await reload()
   }
@@ -226,6 +228,7 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
           onClose={() => {
             setSheet(null)
             setPendingPhoto(null)
+            setPendingPrepared(null)
           }}
           leading={
             <>
@@ -234,7 +237,9 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
                 entityId={id}
                 photos={photos}
                 pendingFile={pendingPhoto}
+                pendingPrepared={pendingPrepared}
                 onPendingFile={setPendingPhoto}
+                onPendingPrepared={setPendingPrepared}
                 onChanged={() => void reload()}
                 onRequestPhoto={() => requestPhoto()}
               />

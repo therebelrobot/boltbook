@@ -11,7 +11,7 @@ import { parseEnvelope, type EnvelopeSuggestion } from '../envelope'
 import { PATTERN_FIELDS } from '../fields'
 import { joinMeta } from '../format'
 import { recognizeEnvelope, type OcrWorkerHandle } from '../ocr'
-import { preparePhoto } from '../photo'
+import { preparePhoto, type PreparedPhoto } from '../photo'
 import type { Pattern } from '../../shared/model'
 
 const PATHS = '/api/patterns'
@@ -80,6 +80,7 @@ export function PatternsScreen() {
   const scanPreview = useRef<string | null>(null)
   // The cover photo: held while creating, uploaded once the pattern exists.
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
+  const [pendingPrepared, setPendingPrepared] = useState<PreparedPhoto | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const photoTargetRef = useRef<string | null>(null)
@@ -159,6 +160,7 @@ export function PatternsScreen() {
     if (!target) {
       // Creating: hold it until the pattern exists to attach it to.
       setPendingPhoto(file)
+      setPendingPrepared(null)
       return
     }
     setPhotoError(null)
@@ -195,10 +197,11 @@ export function PatternsScreen() {
     }
 
     const created = await api<{ id: string }>(PATHS, { method: 'POST', body: values })
-    if (pendingPhoto) {
-      const prepared = await preparePhoto(pendingPhoto)
+    const prepared = pendingPrepared ?? (pendingPhoto ? await preparePhoto(pendingPhoto) : null)
+    if (prepared) {
       await uploadPhoto('pattern', created.id, prepared.blob, prepared.widthPx, prepared.heightPx)
       setPendingPhoto(null)
+      setPendingPrepared(null)
     }
     await reload()
   }
@@ -363,6 +366,7 @@ export function PatternsScreen() {
           onClose={() => {
             closeSheet()
             setPendingPhoto(null)
+            setPendingPrepared(null)
           }}
           leading={
             sheet.mode === 'scan' && scan?.phase === 'review' ? (
@@ -374,7 +378,9 @@ export function PatternsScreen() {
                   entityId={sheet.mode === 'edit' ? sheet.id : null}
                   photos={editRecord?.photos ?? []}
                   pendingFile={pendingPhoto}
+                  pendingPrepared={pendingPrepared}
                   onPendingFile={setPendingPhoto}
+                  onPendingPrepared={setPendingPrepared}
                   onChanged={() => void reload()}
                   onRequestPhoto={requestPhoto}
                 />

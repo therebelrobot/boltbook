@@ -632,6 +632,76 @@ a.button {
   cursor: pointer;
 }
 
+/* "Adjust" opens the cropper; the remove × keeps the top-right corner. */
+.photo-grid button.photo-adjust {
+  top: auto;
+  right: 4px;
+  bottom: 4px;
+  width: auto;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- photo cropper ---------- */
+
+.cropper-frame {
+  position: relative;
+  margin: 0 auto 0.5rem;
+  max-width: 100%;
+  background: #111;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.cropper-frame canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.cropper-overlay {
+  position: absolute;
+  inset: 0;
+  /* The drag must move the crop, not scroll the sheet. */
+  touch-action: none;
+}
+.cropper-box {
+  position: absolute;
+  border: 2px solid #fff;
+  /* Dim everything outside the box without a second image. */
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.45);
+  cursor: move;
+}
+.cropper-handle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid rgba(0, 0, 0, 0.4);
+}
+.cropper-handle.nw {
+  left: -10px;
+  top: -10px;
+  cursor: nwse-resize;
+}
+.cropper-handle.ne {
+  right: -10px;
+  top: -10px;
+  cursor: nesw-resize;
+}
+.cropper-handle.sw {
+  left: -10px;
+  bottom: -10px;
+  cursor: nesw-resize;
+}
+.cropper-handle.se {
+  right: -10px;
+  bottom: -10px;
+  cursor: nwse-resize;
+}
+
 /* Only real pointers get hover, and only where it aids the design. */
 @media (hover: hover) and (pointer: fine) {
   .row:hover {

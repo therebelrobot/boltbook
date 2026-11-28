@@ -10,7 +10,7 @@ import { fabricRemaining, formatQuantity, joinMeta } from '../format'
 import { formatStored } from '../units'
 import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
-import { preparePhoto } from '../photo'
+import { preparePhoto, type PreparedPhoto } from '../photo'
 import type { PaperSize } from '../tiling'
 import type { Notion, Photo, ProjectAllocations, ShortfallLine, ShoppingListItem, Thread, Fabric } from '../../shared/model'
 
@@ -469,6 +469,7 @@ export function ProjectsScreen() {
   const record = sheet?.mode === 'edit' ? items?.find((item) => item.id === sheet.id) ?? null : null
   // A held photo while creating, uploaded once the project exists.
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
+  const [pendingPrepared, setPendingPrepared] = useState<PreparedPhoto | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const photoTargetRef = useRef<string | null>(null)
@@ -484,6 +485,7 @@ export function ProjectsScreen() {
     const target = photoTargetRef.current
     if (!target) {
       setPendingPhoto(file)
+      setPendingPrepared(null)
       return
     }
     setPhotoError(null)
@@ -500,10 +502,11 @@ export function ProjectsScreen() {
     if (sheet?.mode === 'edit') await api(`${PATHS}/${sheet.id}`, { method: 'PUT', body: values })
     else {
       const created = await api<{ id: string }>(PATHS, { method: 'POST', body: values })
-      if (pendingPhoto) {
-        const prepared = await preparePhoto(pendingPhoto)
+      const prepared = pendingPrepared ?? (pendingPhoto ? await preparePhoto(pendingPhoto) : null)
+      if (prepared) {
         await uploadPhoto('project', created.id, prepared.blob, prepared.widthPx, prepared.heightPx)
         setPendingPhoto(null)
+        setPendingPrepared(null)
       }
     }
     await reload()
@@ -591,6 +594,7 @@ export function ProjectsScreen() {
           onClose={() => {
             setSheet(null)
             setPendingPhoto(null)
+            setPendingPrepared(null)
           }}
           leading={
             <>
@@ -599,7 +603,9 @@ export function ProjectsScreen() {
                 entityId={sheet.mode === 'edit' ? sheet.id : null}
                 photos={record?.photos ?? []}
                 pendingFile={pendingPhoto}
+                pendingPrepared={pendingPrepared}
                 onPendingFile={setPendingPhoto}
+                onPendingPrepared={setPendingPrepared}
                 onChanged={() => void reload()}
                 onRequestPhoto={requestPhoto}
               />

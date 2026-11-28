@@ -5,7 +5,7 @@ import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
 import { useToast } from '../components/Toast'
 import { navigate, useRoute } from '../router'
-import { preparePhoto } from '../photo'
+import { preparePhoto, type PreparedPhoto } from '../photo'
 import { fabricOriginal, fabricRemaining, formatQuantity, joinMeta, remainingFraction } from '../format'
 import { formatStored } from '../units'
 import type { LengthUnit } from '../units'
@@ -187,6 +187,8 @@ export function StashScreen() {
   const toast = useToast()
   const [sheet, setSheet] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
+  // Set when the cropper has framed the pending photo; it is what gets uploaded.
+  const [pendingPrepared, setPendingPrepared] = useState<PreparedPhoto | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   // Read at file-arrival time, so the input does not need to be re-rendered per target.
@@ -212,6 +214,7 @@ export function StashScreen() {
     if (!target) {
       // Creating: hold it until the record exists to attach it to.
       setPendingPhoto(file)
+      setPendingPrepared(null)
       return
     }
     setPhotoError(null)
@@ -229,6 +232,7 @@ export function StashScreen() {
 
   const openCreate = (withCamera: boolean): void => {
     setPendingPhoto(null)
+    setPendingPrepared(null)
     setPhotoError(null)
     setSheet({ mode: 'create' })
     // Camera-first: the form opens *with* the camera, from this same tap.
@@ -240,11 +244,12 @@ export function StashScreen() {
       await api(`${config.path}/${sheet.id}`, { method: 'PUT', body: values })
     } else {
       const created = await api<{ id: string }>(config.path, { method: 'POST', body: values })
-      if (pendingPhoto) {
-        const prepared = await preparePhoto(pendingPhoto)
+      const prepared = pendingPrepared ?? (pendingPhoto ? await preparePhoto(pendingPhoto) : null)
+      if (prepared) {
         await uploadPhoto(kind, created.id, prepared.blob, prepared.widthPx, prepared.heightPx)
       }
       setPendingPhoto(null)
+      setPendingPrepared(null)
     }
     await reload()
     await tagList.reload()
@@ -381,6 +386,7 @@ export function StashScreen() {
           onClose={() => {
             setSheet(null)
             setPendingPhoto(null)
+            setPendingPrepared(null)
           }}
           leading={
             <>
@@ -389,7 +395,9 @@ export function StashScreen() {
                 entityId={sheet.mode === 'edit' ? sheet.id : null}
                 photos={photos}
                 pendingFile={pendingPhoto}
+                pendingPrepared={pendingPrepared}
                 onPendingFile={setPendingPhoto}
+                onPendingPrepared={setPendingPrepared}
                 onChanged={() => void reload()}
                 onRequestPhoto={requestPhoto}
               />
