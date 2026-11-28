@@ -290,6 +290,65 @@ test('the wash fields present in the device unit', async () => {
   assert.equal('lengthPreWashMm' in cut, false)
 })
 
+test('a role is a first-class filter on fabric', async () => {
+  const app = await freshApp()
+  await fabricWithCut(app, { name: 'Washed linen', role: 'garment' }, { lengthMm: 2000 })
+  await fabricWithCut(app, { name: 'Silk habotai', role: 'lining' }, { lengthMm: 900 })
+  await fabricWithCut(app, { name: 'Fusible tricot', role: 'interfacing' }, { lengthMm: 500 })
+  await fabricWithCut(app, { name: 'Calico', role: 'muslin' }, { lengthMm: 3000 })
+
+  // "Show me my linings" is a filter, not a tag convention.
+  const linings = await readJson<Array<{ name: string }>>(await app.request('/api/fabrics?role=lining'))
+  assert.deepEqual(linings.map((fabric) => fabric.name), ['Silk habotai'])
+
+  const interfacings = await readJson<Array<{ name: string }>>(await app.request('/api/fabrics?role=interfacing'))
+  assert.deepEqual(interfacings.map((fabric) => fabric.name), ['Fusible tricot'])
+
+  // The filter feeds the same list as every other one.
+  const filtered = await readJson<Array<{ name: string }>>(await app.request('/api/fabrics?role=muslin&minLengthMm=2000'))
+  assert.deepEqual(filtered.map((fabric) => fabric.name), ['Calico'])
+
+  const unknown = await app.request('/api/fabrics?role=nonsense')
+  assert.equal(unknown.status, 400)
+})
+
+test('a fabric with no role stated is the main cloth', async () => {
+  const app = await freshApp()
+  const created = await readJson<{ role: string }>(await app.request('/api/fabrics', json({ name: 'Linen' })))
+  assert.equal(created.role, 'garment')
+})
+
+test('the role migration gives existing cloth a role and renames the requirement role', () => {
+  const database = new DatabaseSync(':memory:')
+  // The schema as it was before this migration, with cloth and a requirement
+  // that still speaks `main` — the older vocabulary.
+  for (let index = 0; index < 13; index += 1) database.exec(MIGRATIONS[index]!)
+  database
+    .prepare("INSERT INTO fabric (id, name, created_at, updated_at) VALUES ('f1', 'Linen', '2026-01-01', '2026-01-01')")
+    .run()
+  database
+    .prepare("INSERT INTO pattern (id, name, created_at, updated_at) VALUES ('p1', 'Archer', '2026-01-01', '2026-01-01')")
+    .run()
+  database.prepare("INSERT INTO pattern_view (id, pattern_id, label, position) VALUES ('v1', 'p1', 'A', 0)").run()
+  database.prepare("INSERT INTO pattern_requirement (id, pattern_view_id, role) VALUES ('r1', 'v1', 'main')").run()
+  database.prepare("INSERT INTO pattern_requirement (id, pattern_view_id, role) VALUES ('r2', 'v1', 'lining')").run()
+
+  for (let index = 13; index < MIGRATIONS.length; index += 1) database.exec(MIGRATIONS[index]!)
+
+  const fabric = database.prepare("SELECT role FROM fabric WHERE id = 'f1'").get() as { role: string }
+  assert.equal(fabric.role, 'garment')
+
+  const requirements = (database.prepare('SELECT role FROM pattern_requirement ORDER BY id').all() as Array<{ role: string }>).map(
+    (row) => row.role,
+  )
+  // One vocabulary: `main` is gone, `garment` is what it meant.
+  assert.deepEqual(requirements, ['garment', 'lining'])
+  const stale = database
+    .prepare("SELECT COUNT(*) AS n FROM pattern_requirement WHERE role = 'main'")
+    .get() as { n: number }
+  assert.equal(stale.n, 0)
+})
+
 test('the cuts migration backfills one piece per fabric and repoints the allocations', () => {
   const database = new DatabaseSync(':memory:')
   // The schema as it was before this migration, with a v1-shaped stash:

@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       [178, 140, 96],
     ],
     [
-      { name: 'Silk habotai', fibre: 'silk', colour: 'pearl', widthMm: 1140, location: 'Drawer 2', tags: ['silk', 'lining'] },
+      { name: 'Silk habotai', role: 'lining', fibre: 'silk', colour: 'pearl', widthMm: 1140, location: 'Drawer 2', tags: ['silk', 'lining'] },
       // A piece that has been washed and measured both sides of it: bought 1.14 m,
       // 1.00 m as it measured, 0.95 m after the wash, 0.90 m left since cutting.
       { lengthMm: 900, originalLengthMm: 1140, lengthPreWashMm: 1000, lengthPostWashMm: 950, washedOn: '2026-10-01' },
@@ -147,6 +147,20 @@ async function main(): Promise<void> {
     if (cut) await call(`/api/fabrics/${created.id}/cuts/${created.cuts[0]!.id}`, 'PUT', cut)
     if (colour) await uploadPhoto(created.id, solidPng(600, 450, colour))
   }
+  // Roll interfacing is cloth: it has a width and a running length, so it is a
+  // fabric with a role, not a counted notion (v2-plan §22).
+  const interfacing = await call<{ id: string; cuts: Array<{ id: string }> }>('/api/fabrics', 'POST', {
+    name: 'Fusible tricot interfacing',
+    role: 'interfacing',
+    weight: 'light',
+    colour: 'white',
+    widthMm: 900,
+    location: 'Roll bin',
+    source: 'Vlieseline',
+    tags: ['interfacing'],
+  })
+  await call(`/api/fabrics/${interfacing.id}/cuts/${interfacing.cuts[0]!.id}`, 'PUT', { lengthMm: 8000, originalLengthMm: 10000 })
+  fabricIds.push(interfacing.id)
   console.log(`${fabricIds.length} fabrics`)
 
   // A second bolt of the same linen — the case the cuts exist for.
@@ -182,7 +196,7 @@ async function main(): Promise<void> {
   await call('/api/patterns', 'POST', { name: 'Hinterland Dress', brand: 'Sew Liberated', format: 'pdf', category: 'dresses', difficulty: 'beginner', tags: ['dress'] })
 
   const view = await call<{ id: string }>(`/api/patterns/${archer.id}/views`, 'POST', { label: 'A', description: 'button-up, long sleeve' })
-  await call(`/api/patterns/${archer.id}/views/${view.id}/requirements`, 'POST', { role: 'main', lengthMm: 1800, fabricWidthMm: 1400, note: 'with nap, see chart' })
+  await call(`/api/patterns/${archer.id}/views/${view.id}/requirements`, 'POST', { role: 'garment', lengthMm: 1800, fabricWidthMm: 1400, note: 'with nap, see chart' })
   await call(`/api/patterns/${archer.id}/views/${view.id}/requirements`, 'POST', { role: 'interfacing', lengthMm: 400, fabricWidthMm: 900 })
 
   const shirt = await call<{ id: string }>('/api/projects', 'POST', { title: 'Archer shirt in linen', status: 'cutting', startedOn: '2026-11-10', tags: ['shirt', 'summer'] })

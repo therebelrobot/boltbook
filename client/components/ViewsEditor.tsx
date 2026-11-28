@@ -2,9 +2,14 @@ import { useState } from 'react'
 import { api } from '../api'
 import { useUnit } from '../unitPreference'
 import { fromStored, toStored, unitLabel } from '../units'
+import { CLOTH_ROLES } from '../../shared/model'
 import type { Pattern, PatternRequirement, PatternView, RequirementRole } from '../../shared/model'
 
-const ROLES: readonly RequirementRole[] = ['main', 'lining', 'interfacing', 'other']
+/**
+ * The one vocabulary, shared with a fabric's role (v2-plan §22): a lining is a
+ * lining whether it is on the shelf or asked for by a pattern.
+ */
+const ROLES: readonly RequirementRole[] = CLOTH_ROLES
 
 /** A number typed into a length field, or null — never NaN sent to the API. */
 const parsedNumber = (value: string): number | null => {
@@ -146,7 +151,7 @@ function ViewBlock({
   const { unit } = useUnit()
   const [label, setLabel] = useState(view.label)
   const [description, setDescription] = useState(view.description ?? '')
-  const [role, setRole] = useState<RequirementRole>('main')
+  const [role, setRole] = useState<RequirementRole>('garment')
   const [length, setLength] = useState('')
   const [width, setWidth] = useState('')
   const [note, setNote] = useState('')

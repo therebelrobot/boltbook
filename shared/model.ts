@@ -4,7 +4,39 @@
  */
 
 export type PatternFormat = 'envelope' | 'pdf' | 'book' | 'other'
-export type RequirementRole = 'main' | 'lining' | 'interfacing' | 'other'
+
+/**
+ * One vocabulary for what a piece of cloth is **for** — on a fabric and on a
+ * pattern's requirement, so "interfacing" means one thing in both places
+ * (v2-plan §22).
+ *
+ * `garment` is the main cloth. A pattern requirement used to spell it `main`;
+ * migration 14 renames the stored values to this vocabulary, and the wire
+ * accepts no other.
+ */
+export type ClothRole =
+  | 'garment'
+  | 'lining'
+  | 'interfacing'
+  | 'interlining'
+  | 'canvas'
+  | 'backing'
+  | 'muslin'
+  | 'other'
+
+export const CLOTH_ROLES: readonly ClothRole[] = [
+  'garment',
+  'lining',
+  'interfacing',
+  'interlining',
+  'canvas',
+  'backing',
+  'muslin',
+  'other',
+]
+
+export type FabricRole = ClothRole
+export type RequirementRole = ClothRole
 export type NotionKind = 'button' | 'zipper' | 'interfacing' | 'elastic' | 'trim' | 'other'
 export type ToolCategory = 'cutting' | 'measuring' | 'pressing' | 'machine' | 'marking' | 'needles_pins' | 'other'
 
@@ -74,6 +106,12 @@ export interface FabricCutInput {
 export interface Fabric {
   id: string
   name: string
+  /**
+   * What this cloth is for. `garment` is the main cloth; lining, interfacing,
+   * interlining, canvas, backing and muslin are cloth that is *not* the main
+   * cloth, and belong here rather than in a counted notion.
+   */
+  role: FabricRole
   fibre: string | null
   weight: string | null
   colour: string | null
@@ -104,6 +142,8 @@ export interface FabricFilters {
   /** Only fabrics whose remaining length — the sum of their cuts — is at least this many millimetres. */
   minLengthMm?: number
   tag?: string
+  /** "Show me my linings" — a first-class filter, not a tag convention. */
+  role?: FabricRole
 }
 
 export interface PatternRequirement {

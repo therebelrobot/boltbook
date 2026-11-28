@@ -7,7 +7,7 @@ import { RecordConflictError, RecordNotFoundError, RecordValidationError } from 
 
 type Row = Record<string, unknown>
 
-const COLUMNS = `id, name, fibre, weight, width_mm, colour, print_type, source,
+const COLUMNS = `id, name, role, fibre, weight, width_mm, colour, print_type, source,
   location, care, notes, artist, repurchase_url, created_at, updated_at`
 
 const CUT_COLUMNS = `id, fabric_id, position, length_mm, original_length_mm,
@@ -40,6 +40,7 @@ function toFabric(row: Row, cuts: FabricCut[], photos: Fabric['photos'], tags: s
   return {
     id: String(row.id),
     name: String(row.name),
+    role: String(row.role) as Fabric['role'],
     fibre: nullableText(row.fibre),
     weight: nullableText(row.weight),
     widthMm: nullableNumber(row.width_mm),
@@ -63,6 +64,7 @@ function toFabric(row: Row, cuts: FabricCut[], photos: Fabric['photos'], tags: s
 function valuesOf(input: FabricInput): Array<string | number | null> {
   return [
     input.name,
+    input.role,
     input.fibre,
     input.weight,
     input.widthMm,
@@ -132,6 +134,10 @@ export class FabricRepository {
       where.push('location = ? COLLATE NOCASE')
       parameters.push(filters.location)
     }
+    if (filters.role) {
+      where.push('role = ?')
+      parameters.push(filters.role)
+    }
     if (filters.minLengthMm !== undefined) {
       where.push(`${this.#remainingExpr} >= ?`)
       parameters.push(filters.minLengthMm)
@@ -182,9 +188,9 @@ export class FabricRepository {
     const id = randomUUID()
     this.database
       .prepare(
-        `INSERT INTO fabric (id, name, fibre, weight, width_mm, colour, print_type, source,
+        `INSERT INTO fabric (id, name, role, fibre, weight, width_mm, colour, print_type, source,
           location, care, notes, artist, repurchase_url, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, ...valuesOf(input), nowIso, nowIso)
     this.database
@@ -203,7 +209,7 @@ export class FabricRepository {
     this.#require(id)
     this.database
       .prepare(
-        `UPDATE fabric SET name = ?, fibre = ?, weight = ?, width_mm = ?, colour = ?,
+        `UPDATE fabric SET name = ?, role = ?, fibre = ?, weight = ?, width_mm = ?, colour = ?,
           print_type = ?, source = ?, location = ?, care = ?, notes = ?, artist = ?,
           repurchase_url = ?, updated_at = ?
          WHERE id = ?`,
@@ -289,10 +295,20 @@ export class FabricRepository {
   }
 
   /** The fabric a cut belongs to — name, width and provenance for the shortfall readout. */
-  fabricOfCut(cutId: string): { id: string; name: string; colour: string | null; source: string | null; widthMm: number | null; cutCount: number; cutPosition: number } | null {
+  fabricOfCut(cutId: string): {
+    id: string
+    name: string
+    role: Fabric['role']
+    colour: string | null
+    source: string | null
+    widthMm: number | null
+    cutCount: number
+    cutPosition: number
+  } | null {
     const row = this.database
       .prepare(
-        `SELECT f.id AS id, f.name AS name, f.colour AS colour, f.source AS source, f.width_mm AS width_mm,
+        `SELECT f.id AS id, f.name AS name, f.role AS role, f.colour AS colour,
+                f.source AS source, f.width_mm AS width_mm,
                 (SELECT COUNT(*) FROM fabric_cut WHERE fabric_id = f.id) AS cut_count,
                 (SELECT position FROM fabric_cut WHERE id = ?) AS cut_position
            FROM fabric f JOIN fabric_cut c ON c.fabric_id = f.id WHERE c.id = ?`,
@@ -302,6 +318,7 @@ export class FabricRepository {
     return {
       id: String(row.id),
       name: String(row.name),
+      role: String(row.role) as Fabric['role'],
       colour: nullableText(row.colour),
       source: nullableText(row.source),
       widthMm: nullableNumber(row.width_mm),

@@ -201,7 +201,7 @@ test('a fabric narrower than the pattern asks for warns without a shortfall', as
   const fabric = await makeFabric(app, { lengthMm: 3000, widthMm: 1150 })
   const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Wide skirt', category: 'bottoms' })))
   const view = await readJson<{ id: string }>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
-  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'main', lengthMm: 2000, fabricWidthMm: 1400 }))
+  await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'garment', lengthMm: 2000, fabricWidthMm: 1400 }))
 
   const project = await makeProject(app, { patternViewId: view.id })
   await app.request(`/api/projects/${project.id}/allocations`, allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 2000 }] }))

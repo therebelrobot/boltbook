@@ -30,6 +30,11 @@ import { DatabaseSync } from 'node:sqlite'
  *     `washed_on`. No backfill: an existing cut has no wash record, and
  *     inventing one would be a measurement nobody took. `length_mm` stays the
  *     remaining length and is post-wash by definition.
+ * 14 — a role on fabric: `garment | lining | interfacing | interlining |
+ *     canvas | backing | muslin | other`, default `garment`. The same
+ *     vocabulary replaces `pattern_requirement.role`, whose `main` is renamed
+ *     to `garment` here, so "interfacing" means one thing in both places. The
+ *     role is a filter, not a search field, so `fabric_fts` is untouched.
  */
 /** Exported for the migration tests: they build an older schema and step it forward. */
 export const MIGRATIONS: string[] = [
@@ -484,6 +489,13 @@ export const MIGRATIONS: string[] = [
    `ALTER TABLE fabric_cut ADD COLUMN length_pre_wash_mm INTEGER;
     ALTER TABLE fabric_cut ADD COLUMN length_post_wash_mm INTEGER;
     ALTER TABLE fabric_cut ADD COLUMN washed_on TEXT;`,
+
+   // What the cloth is for. One vocabulary with pattern_requirement.role: the
+   // requirement's `main` becomes `garment`, so a lining is a lining whether it
+   // is on the shelf or asked for by a pattern. Existing fabric is the main
+   // cloth until someone says otherwise.
+   `ALTER TABLE fabric ADD COLUMN role TEXT NOT NULL DEFAULT 'garment';
+    UPDATE pattern_requirement SET role = 'garment' WHERE role = 'main';`,
 ]
 
 export type Database = DatabaseSync

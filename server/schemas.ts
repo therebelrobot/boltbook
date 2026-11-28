@@ -20,6 +20,10 @@ const tagList = z.array(z.string().trim().min(1).max(60)).max(30).default([])
 
 export const fabricInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
+  // Defaulted so a record written before this column existed still posts whole.
+  role: z
+    .enum(['garment', 'lining', 'interfacing', 'interlining', 'canvas', 'backing', 'muslin', 'other'])
+    .default('garment'),
   fibre: optionalText(120),
   weight: optionalText(120),
   widthMm: optionalMillimetres,
@@ -76,7 +80,9 @@ export const patternViewInputSchema = z.object({
 })
 
 export const patternRequirementInputSchema = z.object({
-  role: z.enum(['main', 'lining', 'interfacing', 'other']),
+  // The same vocabulary as fabric.role — migration 14 renamed the stored `main`
+  // to `garment`, and `main` is no longer a word this app knows.
+  role: z.enum(['garment', 'lining', 'interfacing', 'interlining', 'canvas', 'backing', 'muslin', 'other']),
   lengthMm: nullable(z.number().int().min(0).max(1_000_000)),
   fabricWidthMm: nullable(z.number().int().min(0).max(100_000)),
   note: optionalText(300),

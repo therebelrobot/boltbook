@@ -371,7 +371,7 @@ export class ProjectRepository {
       .prepare(
         `SELECT fabric_width_mm FROM pattern_requirement
           WHERE pattern_view_id = ? AND fabric_width_mm IS NOT NULL
-          ORDER BY CASE role WHEN 'main' THEN 0 ELSE 1 END, rowid ASC LIMIT 1`,
+          ORDER BY CASE role WHEN 'garment' THEN 0 ELSE 1 END, rowid ASC LIMIT 1`,
       )
       .get(viewId) as Row | undefined
     return row ? nullableNumber(row.fabric_width_mm) : null
@@ -407,12 +407,19 @@ export class ProjectRepository {
         // The claim names a cut; the line names the cloth, and — when the fabric
         // has more than one piece — which piece it is.
         const fabric = this.fabrics.fabricOfCut(line.targetId)
-        const cutSuffix = fabric && fabric.cutCount > 1 ? ` — cut ${fabric.cutPosition + 1}` : ''
+        const cutSuffix = fabric && fabric.cutCount > 1 ? `cut ${fabric.cutPosition + 1}` : null
+        // The role reads in the line: "interfacing" is what you are buying, and
+        // the cloth's own name alone does not say it (v2-plan §22, §1).
+        const parts = fabric
+          ? [fabric.role !== 'garment' ? fabric.role : null, nullableText(fabric.colour), cutSuffix].filter(
+              (part): part is string => part !== null && part !== undefined,
+            )
+          : []
         return {
           kind: line.kind,
           targetId: line.targetId,
           name: fabric ? fabric.name : 'Unknown fabric',
-          detail: fabric ? [nullableText(fabric.colour), cutSuffix].filter(Boolean).join('') || null : null,
+          detail: parts.length > 0 ? parts.join(' · ') : null,
           source: fabric ? fabric.source : null,
           amount: line.short,
           unit: 'mm',
