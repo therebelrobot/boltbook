@@ -60,12 +60,23 @@ export type PhotoRole = 'photo' | 'swatch'
  * A photo on any record. The bytes are served by id; the metadata is what a
  * list carries. `entityType` is the taggable set — the same six kinds of record.
  */
+/**
+ * Channel multipliers applied when the photo is drawn (v2-plan §21). `1` means
+ * no correction; the bytes on the row are always the original.
+ */
+export interface WhiteBalance {
+  red: number
+  green: number
+  blue: number
+}
+
 export interface Photo {
   id: string
   entityType: TaggableType
   entityId: string
   position: number
   role: PhotoRole
+  whiteBalance: WhiteBalance
   contentType: string
   widthPx: number | null
   heightPx: number | null

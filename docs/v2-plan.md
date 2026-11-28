@@ -600,6 +600,22 @@ colour in the gallery and on the detail screen; the correction survives a reload
 import; the quantiser reads the adjusted pixels; the matrix maths is unit-tested; checked at
 390 × 844 and 1280 × 720.
 
+**Built 2026-11-28.** Three channel gains per photo (migration 16: `wb_red`, `wb_green`, `wb_blue`),
+**stored, never re-encoded** — the bytes on the row stay what the camera wrote, so Reset is free and
+byte-identical. The maths is `client/whiteBalance.ts` (pure, 10 tests): sliders → gains, a tapped
+neutral → gains, grey world → gains, and gains → sliders so a proposal can be nudged after it is made.
+The correction is applied as one SVG `feColorMatrix` per photo, mounted by `PhotoFilters` and painted
+by `photoFilterStyle` **everywhere** a photo is drawn — the gallery, the detail screen, the row
+thumbnail, the location screen and the colour-match preview — so nothing shows an uncorrected photo.
+The swatch reader reads the **adjusted** pixels, so a key agrees with the picture.
+
+Relative, with an explicit reference photo: one photo is the reference and is never corrected, the
+others are brought to it. A tapped neutral prefills the sliders and hands over — nothing is applied
+without a tap, which is the "manual tweaking, not fully automated" constraint.
+
+**Also fixed here:** the export named its photo columns, and had silently dropped `role` (§18) as
+well as the gains. A test that compares an export with what went in now catches that class of bug.
+
 ---
 
 ## 22. A role on fabric — lining, interfacing and the rest — M

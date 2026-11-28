@@ -68,7 +68,13 @@ export function buildExport(database: Database, exportedAt: string): BuiltExport
 
   const photoMetadata = (
     database
-      .prepare('SELECT id, entity_type, entity_id, position, content_type, width_px, height_px, created_at FROM photo')
+      .prepare(
+        // Named columns, so a column added later must be added here too — this
+        // list silently dropped `role` and the white-balance gains until a test
+        // compared an export to what went in.
+        `SELECT id, entity_type, entity_id, position, role, wb_red, wb_green, wb_blue,
+                content_type, width_px, height_px, created_at FROM photo`,
+      )
       .all() as Row[]
   ).map((row) => ({ ...row, file: fileByPhotoId.get(String(row.id)) ?? null }))
 

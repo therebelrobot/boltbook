@@ -1,6 +1,7 @@
 import { nearestColourName } from '../shared/colour'
 import { quantise, samplePixels, type Rgb } from './quantise'
 import { preparePhoto } from './photo'
+import { applyGains, NEUTRAL_GAINS, type WhiteBalanceGains } from './whiteBalance'
 
 /**
  * Reading the colours out of a photo, in the browser (v2-plan §18).
@@ -59,13 +60,15 @@ async function pixelsOf(blob: Blob): Promise<{ data: Uint8ClampedArray; width: n
 }
 
 /** The colours in a photo, most-covered first, named from the vocabulary. */
-export async function readColours(blob: Blob, count = 6): Promise<SampledColours> {
+export async function readColours(blob: Blob, count = 6, gains: WhiteBalanceGains = NEUTRAL_GAINS): Promise<SampledColours> {
   const { data, width, height } = await pixelsOf(blob)
   const pixels: Rgb[] = []
   for (let index = 0; index < data.length; index += 4) {
     // A transparent pixel is not a colour; skip it rather than reading black.
     if (data[index + 3]! < 128) continue
-    pixels.push([data[index]!, data[index + 1]!, data[index + 2]!])
+    // The gains are what the person sees on screen, so the swatch agrees with
+    // the picture rather than with the raw bytes (v2-plan §21).
+    pixels.push(applyGains([data[index]!, data[index + 1]!, data[index + 2]!], gains))
   }
   const colours = quantise(samplePixels(pixels, SAMPLE_LIMIT), count)
     .filter((colour) => colour.share >= MINIMUM_SHARE)

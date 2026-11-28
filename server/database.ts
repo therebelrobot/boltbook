@@ -30,6 +30,9 @@ import { DatabaseSync } from 'node:sqlite'
  *     `washed_on`. No backfill: an existing cut has no wash record, and
  *     inventing one would be a measurement nobody took. `length_mm` stays the
  *     remaining length and is post-wash by definition.
+ * 16 — white balance on a photo: three channel gains, applied at render. The
+ *     bytes are never rewritten, so the original stays the evidence and undo is
+ *     free (v2-plan §21).
  * 15 — colour swatches: a strip of hex keys per fabric, and a `role` on a
  *     photo (`photo` | `swatch`) so a photo *of a colour* is distinguished from
  *     cloth in the world. Deliberately two different `role` columns: `photo.role`
@@ -516,6 +519,13 @@ export const MIGRATIONS: string[] = [
       created_at      TEXT NOT NULL
     );
     CREATE INDEX fabric_swatch_fabric_idx ON fabric_swatch(fabric_id, position);`,
+
+   // Three multipliers, not new bytes. `1` is no correction; the renderer skips
+   // the filter entirely for those, so a photo nobody has corrected costs
+   // nothing.
+   `ALTER TABLE photo ADD COLUMN wb_red REAL NOT NULL DEFAULT 1;
+    ALTER TABLE photo ADD COLUMN wb_green REAL NOT NULL DEFAULT 1;
+    ALTER TABLE photo ADD COLUMN wb_blue REAL NOT NULL DEFAULT 1;`,
 ]
 
 export type Database = DatabaseSync

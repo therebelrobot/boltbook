@@ -50,7 +50,7 @@ import {
   loginRequestSchema,
   notionInputSchema,
   passphraseChangeRequestSchema,
-  photoRoleSchema,
+  photoPatchSchema,
   passphraseConfirmationSchema,
   patternInputSchema,
   patternRequirementInputSchema,
@@ -634,17 +634,18 @@ export function createApplication(dependencies: ApplicationDependencies) {
 
   app.post('/api/photos/:entityType/:entityId', (context) => addPhoto(context, photoEntityType(context)))
 
-  /** What the photo is of — ordinary, or a flat patch of colour. */
+  /** What the photo is of, and the gains it is drawn with (v2-plan §18, §21). */
   app.patch('/api/photos/:entityType/:entityId/:photoId', async (context) => {
-    const input = await readJsonBody(context, photoRoleSchema)
-    return context.json(
-      photos.setRole(
-        photoEntityType(context),
-        context.req.param('entityId') ?? '',
-        context.req.param('photoId') ?? '',
-        input.role,
-      ),
-    )
+    const input = await readJsonBody(context, photoPatchSchema)
+    const entityType = photoEntityType(context)
+    const entityId = context.req.param('entityId') ?? ''
+    const photoId = context.req.param('photoId') ?? ''
+    let photo = input.role
+      ? photos.setRole(entityType, entityId, photoId, input.role)
+      : photos.get(entityType, entityId, photoId)
+    if (!photo) throw new RecordNotFoundError('No such photo.')
+    if (input.whiteBalance) photo = photos.setWhiteBalance(entityType, entityId, photoId, input.whiteBalance)
+    return context.json(photo)
   })
   app.get('/api/photos/:entityType/:entityId/:photoId', (context) => readPhoto(context, photoEntityType(context)))
   app.delete('/api/photos/:entityType/:entityId/:photoId', (context) => removePhoto(context, photoEntityType(context)))

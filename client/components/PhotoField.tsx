@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { photoUrl, uploadPhoto } from '../api'
+import { ColourMatch } from './ColourMatch'
 import { PhotoCropper } from './PhotoCropper'
+import { PhotoFilters, photoFilterStyle } from './PhotoFilters'
 import type { PreparedPhoto } from '../photo'
 import type { Photo, TaggableType } from '../../shared/model'
 
@@ -45,6 +47,7 @@ export function PhotoField({
   const [removing, setRemoving] = useState(false)
   const [pendingUrl, setPendingUrl] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ blob: Blob; photoId: string | null } | null>(null)
+  const [matching, setMatching] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -113,6 +116,8 @@ export function PhotoField({
         Photos
       </span>
 
+      <PhotoFilters photos={photos} />
+
       {entityId
         ? photos.length > 0 && (
             <div className="photo-grid">
@@ -123,8 +128,9 @@ export function PhotoField({
                     alt=""
                     width={photo.widthPx ?? undefined}
                     height={photo.heightPx ?? undefined}
+                    style={photoFilterStyle(photo)}
                   />
-                  <button type="button" aria-label="Remove photo" disabled={removing} onClick={() => void remove(photo.id)}>
+                  <button type="button" aria-label="Remove photo" className="photo-remove" disabled={removing} onClick={() => void remove(photo.id)}>
                     ×
                   </button>
                   <button type="button" className="photo-adjust" onClick={() => void startAdjust(photo)}>
@@ -161,9 +167,22 @@ export function PhotoField({
 
       {error && <p className="error">{error}</p>}
 
-      <button type="button" className="button" onClick={() => onRequestPhoto(entityId)}>
-        {pendingFile || photos.length > 0 ? 'Add another photo' : 'Take a photo'}
-      </button>
+      <div className="inline-actions">
+        <button type="button" className="button" onClick={() => onRequestPhoto(entityId)}>
+          {pendingFile || photos.length > 0 ? 'Add another photo' : 'Take a photo'}
+        </button>
+        {/* Colour agreement is a cloth problem, so it is offered for fabric only
+            and only when there is something to agree (v2-plan §21). */}
+        {entityType === 'fabric' && entityId && photos.length >= 2 && (
+          <button type="button" className="button" onClick={() => setMatching(true)}>
+            Match photos
+          </button>
+        )}
+      </div>
+
+      {matching && entityId && (
+        <ColourMatch entityId={entityId} photos={photos} onClose={() => setMatching(false)} onChanged={onChanged} />
+      )}
 
       {editing && (
         <PhotoCropper
