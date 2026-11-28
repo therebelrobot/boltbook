@@ -16,12 +16,18 @@ export interface FieldSpec {
   help?: string
   /** A stored length: the editor shows and accepts it in the device's unit. */
   unitKind?: UnitKind
+  /**
+   * What a *new* record starts with. A select with no blank option renders its
+   * first option while its state is still '', which posts an empty value — the
+   * role needed this the day it lost its blank option.
+   */
+  defaultValue?: string
 }
 
 export const FABRIC_FIELDS: readonly FieldSpec[] = [
   { name: 'name', label: 'Name', kind: 'text', required: true, placeholder: 'Washed linen' },
   // The one vocabulary, shared with a pattern's requirement (v2-plan §22).
-  { name: 'role', label: 'Role', kind: 'select', options: [...CLOTH_ROLES] },
+  { name: 'role', label: 'Role', kind: 'select', options: [...CLOTH_ROLES], defaultValue: 'garment' },
   { name: 'fibre', label: 'Fibre', kind: 'text', placeholder: 'linen, cotton, wool…' },
   { name: 'weight', label: 'Weight', kind: 'text', placeholder: 'quilting, mid, canvas…' },
   { name: 'colour', label: 'Colour', kind: 'text' },
