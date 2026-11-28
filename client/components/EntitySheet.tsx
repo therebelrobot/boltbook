@@ -24,7 +24,10 @@ export function EntitySheet({ title, fields, record, onSave, onDelete, onClose, 
   const { unit } = useUnit()
   const [values, setValues] = useState<Record<string, FormValue>>(() => {
     const initial: Record<string, FormValue> = {}
-    for (const spec of fields) initial[spec.name] = displayField(spec, record, unit)
+    for (const spec of fields) {
+      const shown = displayField(spec, record, unit)
+      initial[spec.name] = record === null && shown === '' && spec.defaultValue !== undefined ? spec.defaultValue : shown
+    }
     return initial
   })
   const [error, setError] = useState<string | null>(null)
