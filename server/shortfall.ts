@@ -25,6 +25,8 @@ export interface ShortfallContext {
   widthMm?: Record<string, number | null | undefined>
   /** The pattern view's required fabric width, if it states one. */
   requiredWidthMm?: number | null
+  /** Fabric cuts with no wash recorded, same keys — a warning, not a shortfall. */
+  unwashed?: Record<string, boolean | undefined>
 }
 
 export const keyOf = (kind: ConsumableKind, targetId: string): string => `${kind}:${targetId}`
@@ -48,6 +50,15 @@ export function computeShortfalls(claims: AllocationClaim[], context: ShortfallC
       if (width !== null && width !== undefined && width < context.requiredWidthMm) tooNarrow = true
     }
 
-    return { kind: claim.kind, targetId: claim.targetId, needed, available, short, tooNarrow }
+    return {
+      kind: claim.kind,
+      targetId: claim.targetId,
+      needed,
+      available,
+      short,
+      tooNarrow,
+      // Only cloth shrinks; a thread or a notion is what it is.
+      unwashed: claim.kind === 'fabric' && context.unwashed?.[keyOf(claim.kind, claim.targetId)] === true,
+    }
   })
 }

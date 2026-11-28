@@ -308,6 +308,7 @@ export class ProjectRepository {
 
     const remaining: Record<string, number | null> = {}
     const widthMm: Record<string, number | null> = {}
+    const unwashed: Record<string, boolean> = {}
 
     // The claim is against a cut, so what is "left" is that cut's remaining —
     // the fabric's other cuts are other pieces of cloth.
@@ -315,7 +316,7 @@ export class ProjectRepository {
     if (cutIds.length > 0) {
       const rows = this.database
         .prepare(
-          `SELECT c.id AS id, c.length_mm AS length_mm, f.width_mm AS width_mm
+          `SELECT c.id AS id, c.length_mm AS length_mm, c.washed_on AS washed_on, f.width_mm AS width_mm
              FROM fabric_cut c JOIN fabric f ON f.id = c.fabric_id
             WHERE c.id IN (${placeholders(cutIds.length)})`,
         )
@@ -323,6 +324,8 @@ export class ProjectRepository {
       for (const row of rows) {
         remaining[keyOf('fabric', String(row.id))] = nullableNumber(row.length_mm)
         widthMm[keyOf('fabric', String(row.id))] = nullableNumber(row.width_mm)
+        // No wash recorded: the remaining length is a pre-wash figure.
+        unwashed[keyOf('fabric', String(row.id))] = nullableText(row.washed_on) === null
       }
     }
 
@@ -346,6 +349,7 @@ export class ProjectRepository {
       remaining,
       reserved: this.#reserved(projectId),
       widthMm,
+      unwashed,
       requiredWidthMm: this.#requiredFabricWidth(project.patternViewId),
     })
   }

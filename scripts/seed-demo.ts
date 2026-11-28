@@ -128,7 +128,9 @@ async function main(): Promise<void> {
     ],
     [
       { name: 'Silk habotai', fibre: 'silk', colour: 'pearl', widthMm: 1140, location: 'Drawer 2', tags: ['silk', 'lining'] },
-      { lengthMm: 900 },
+      // A piece that has been washed and measured both sides of it: bought 1.14 m,
+      // 1.00 m as it measured, 0.95 m after the wash, 0.90 m left since cutting.
+      { lengthMm: 900, originalLengthMm: 1140, lengthPreWashMm: 1000, lengthPostWashMm: 950, washedOn: '2026-10-01' },
       [232, 226, 219],
     ],
   ]

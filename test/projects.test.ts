@@ -128,6 +128,32 @@ test('two cuts of one fabric can be allocated together', async () => {
   )
 })
 
+test('a shortfall line says when the cut has no wash recorded', async () => {
+  const app = await freshApp()
+  const unwashed = await makeFabric(app, { lengthMm: 2000 })
+  const washed = await makeFabric(app, { lengthMm: 2000 }, { lengthPreWashMm: 2200, lengthPostWashMm: 2000, washedOn: '2026-11-01' })
+  const thread = await readJson<{ id: string }>(await app.request('/api/threads', json({ name: 'Mara 120', lengthM: 100 })))
+  const project = await makeProject(app)
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [
+        { cutId: unwashed.cutId, lengthMmUsed: 1000 },
+        { cutId: washed.cutId, lengthMmUsed: 1000 },
+      ],
+      threads: [{ threadId: thread.id, lengthMUsed: 10 }],
+    }),
+  )
+
+  const { lines } = await shortfallOf(app, project.id)
+  const byCut = new Map(lines.map((line) => [line.targetId, line]))
+  assert.equal(byCut.get(unwashed.cutId)!.unwashed, true)
+  assert.equal(byCut.get(washed.cutId)!.unwashed, false)
+  // Only cloth shrinks: a thread is what it is.
+  assert.equal(byCut.get(thread.id)!.unwashed, false)
+})
+
 test('shortfall is zero when the stash covers the plan', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app, { lengthMm: 3000 })

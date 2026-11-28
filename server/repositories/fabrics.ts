@@ -10,7 +10,8 @@ type Row = Record<string, unknown>
 const COLUMNS = `id, name, fibre, weight, width_mm, colour, print_type, source,
   location, care, notes, artist, repurchase_url, created_at, updated_at`
 
-const CUT_COLUMNS = `id, fabric_id, position, length_mm, original_length_mm, cost_minor,
+const CUT_COLUMNS = `id, fabric_id, position, length_mm, original_length_mm,
+  length_pre_wash_mm, length_post_wash_mm, washed_on, cost_minor,
   currency, acquired_on, created_at, updated_at`
 
 const nullableText = (value: unknown): string | null => (value === null || value === undefined ? null : String(value))
@@ -24,6 +25,9 @@ function toCut(row: Row): FabricCut {
     position: Number(row.position),
     lengthMm: nullableNumber(row.length_mm),
     originalLengthMm: nullableNumber(row.original_length_mm),
+    lengthPreWashMm: nullableNumber(row.length_pre_wash_mm),
+    lengthPostWashMm: nullableNumber(row.length_post_wash_mm),
+    washedOn: nullableText(row.washed_on),
     costMinor: nullableNumber(row.cost_minor),
     currency: nullableText(row.currency),
     acquiredOn: nullableText(row.acquired_on),
@@ -76,6 +80,9 @@ function valuesOf(input: FabricInput): Array<string | number | null> {
 const cutValuesOf = (input: FabricCutInput): Array<string | number | null> => [
   input.lengthMm,
   input.originalLengthMm,
+  input.lengthPreWashMm,
+  input.lengthPostWashMm,
+  input.washedOn,
   input.costMinor,
   input.currency,
   input.acquiredOn,
@@ -183,10 +190,11 @@ export class FabricRepository {
     this.database
       .prepare(
         `INSERT INTO fabric_cut (id, fabric_id, position, length_mm, original_length_mm,
+          length_pre_wash_mm, length_post_wash_mm, washed_on,
           cost_minor, currency, acquired_on, created_at, updated_at)
-         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(randomUUID(), id, null, null, null, null, null, nowIso, nowIso)
+      .run(randomUUID(), id, null, null, null, null, null, null, null, null, nowIso, nowIso)
     this.tags.setFor('fabric', id, input.tags, nowIso)
     return this.#require(id)
   }
@@ -225,8 +233,9 @@ export class FabricRepository {
     this.database
       .prepare(
         `INSERT INTO fabric_cut (id, fabric_id, position, length_mm, original_length_mm,
+          length_pre_wash_mm, length_post_wash_mm, washed_on,
           cost_minor, currency, acquired_on, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(id, fabricId, Number(nextPosition.next), ...cutValuesOf(input), nowIso, nowIso)
     this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
@@ -239,8 +248,9 @@ export class FabricRepository {
     assertCutInvariant(input)
     this.database
       .prepare(
-        `UPDATE fabric_cut SET length_mm = ?, original_length_mm = ?, cost_minor = ?,
-          currency = ?, acquired_on = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE fabric_cut SET length_mm = ?, original_length_mm = ?,
+          length_pre_wash_mm = ?, length_post_wash_mm = ?, washed_on = ?,
+          cost_minor = ?, currency = ?, acquired_on = ?, updated_at = ? WHERE id = ?`,
       )
       .run(...cutValuesOf(input), nowIso, cut.id)
     this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
@@ -317,7 +327,16 @@ export class FabricRepository {
 }
 
 export function assertCutInvariant(input: FabricCutInput): void {
-  if (input.lengthMm !== null && input.originalLengthMm !== null && input.lengthMm > input.originalLengthMm) {
-    throw new RecordValidationError('Remaining length cannot exceed the original length.')
+  // What is left cannot exceed the piece it was measured as. The ceiling is the
+  // most recent measurement — post-wash, then pre-wash, then what was bought —
+  // because each later figure is the cloth after it has shrunk.
+  const ceiling = input.lengthPostWashMm ?? input.lengthPreWashMm ?? input.originalLengthMm
+  if (input.lengthMm !== null && ceiling !== null && input.lengthMm > ceiling) {
+    throw new RecordValidationError('Remaining length cannot exceed the measured length of the piece.')
+  }
+  // A wash only ever takes cloth away; a post-wash figure larger than the pre-wash
+  // one is a typo or a measurement error, not shrinkage.
+  if (input.lengthPreWashMm !== null && input.lengthPostWashMm !== null && input.lengthPostWashMm > input.lengthPreWashMm) {
+    throw new RecordValidationError('The post-wash length cannot exceed the pre-wash length.')
   }
 }
