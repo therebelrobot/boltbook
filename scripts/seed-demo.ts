@@ -152,7 +152,9 @@ async function main(): Promise<void> {
     name: 'Washed linen', fibre: 'linen', weight: 'mid', colour: 'oatmeal', widthMm: 1400, location: 'Bin A', tags: ['linen', 'remnant'],
   })
   await call(`/api/fabrics/${secondBolt.id}/cuts/${secondBolt.cuts[0]!.id}`, 'PUT', { lengthMm: 2000, originalLengthMm: 2000, costMinor: 2800, currency: 'USD' })
-  await call(`/api/fabrics/${secondBolt.id}/cuts`, 'POST', { lengthMm: 500, originalLengthMm: 500, costMinor: 700, currency: 'USD' })
+  // A bargain remnant, deliberately cheaper per metre than the bolt above, so
+  // the demo shows a length-weighted rate rather than the mean of two rates.
+  await call(`/api/fabrics/${secondBolt.id}/cuts`, 'POST', { lengthMm: 500, originalLengthMm: 500, costMinor: 300, currency: 'USD' })
   fabricIds.push(secondBolt.id)
 
   const threads = await Promise.all([

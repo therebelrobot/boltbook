@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatBytes, formatLengthMm, formatMetres, formatQuantity, joinMeta, remainingFraction } from '../client/format'
+import { formatBytes, formatLengthMm, formatMetres, formatQuantity, formatRate, joinMeta, remainingFraction } from '../client/format'
 
 test('lengths read as millimetres up to a metre, then metres', () => {
   assert.equal(formatLengthMm(850), '850 mm')
@@ -15,6 +15,15 @@ test('metres and quantities', () => {
   assert.equal(formatQuantity(4, 'spool'), '4 spool')
   assert.equal(formatQuantity(4, null), '4')
   assert.equal(formatQuantity(null), '—')
+})
+
+test('a rate carries its own unit, and the right one', () => {
+  // The money itself is Intl-formatted and locale-dependent, so the assertions
+  // are about the unit suffix and the absence of a made-up number.
+  assert.match(formatRate(1800, 'USD', 'metric'), /\/m$/)
+  assert.match(formatRate(1800, 'USD', 'imperial'), /\/yd$/)
+  assert.equal(formatRate(null, 'USD', 'metric'), '—')
+  assert.equal(formatRate(1800, null, 'metric'), '—')
 })
 
 test('meta joins only the parts that exist', () => {

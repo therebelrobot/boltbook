@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { cutRateMinorPerMetre, priceSummary } from '../pricing'
+import { formatMoney, formatRate } from '../format'
 import { useToast } from './Toast'
 import { formatStored, fromStored, toStored, unitLabel } from '../units'
 import { useUnit } from '../unitPreference'
@@ -15,6 +17,11 @@ import type { FabricCut } from '../../shared/model'
  */
 export function CutsEditor({ fabricId, cuts, onChanged }: { fabricId: string; cuts: readonly FabricCut[]; onChanged: () => void }) {
   const toast = useToast()
+  const { unit } = useUnit()
+  // What the cloth cost and what that works out at, per currency — derived from
+  // the pieces, never stored (v2-plan §16).
+  const summary = priceSummary(cuts)
+
   return (
     <div className="cuts-editor">
       <span className="label" style={{ display: 'block', fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>
@@ -27,6 +34,26 @@ export function CutsEditor({ fabricId, cuts, onChanged }: { fabricId: string; cu
       {cuts.map((cut) => (
         <CutRow key={cut.id} fabricId={fabricId} cut={cut} canRemove={cuts.length > 1} onChanged={onChanged} toast={toast} />
       ))}
+
+      {summary.length > 0 && (
+        <div className="cut-summary">
+          <span className="label">Worth</span>
+          {summary.map((entry) => (
+            <p key={entry.currency}>
+              <b>{formatMoney(entry.costMinor, entry.currency)}</b>
+              {entry.rateMinorPerMetre !== null && (
+                <span className="muted"> · {formatRate(entry.rateMinorPerMetre, entry.currency, unit)}</span>
+              )}
+              {entry.rateMinorPerMetre !== null && entry.cutsCounted < entry.cutsPriced && (
+                <span className="muted">
+                  {' '}
+                  over {entry.cutsCounted} of {entry.cutsPriced} pieces
+                </span>
+              )}
+            </p>
+          ))}
+        </div>
+      )}
 
       <button
         type="button"
@@ -115,11 +142,23 @@ function CutRow({ fabricId, cut, canRemove, onChanged, toast }: CutRowProps) {
   }
 
   const remainingLabel = formatStored(cut.lengthMm, 'fabricLength', unit)
+  // The piece's own rate when it has a length to divide by; otherwise the total,
+  // because a price with no length has no rate to show (v2-plan §16).
+  const rate = cutRateMinorPerMetre(cut)
+  const priceLabel =
+    cut.costMinor === null || !cut.currency
+      ? ''
+      : rate !== null
+        ? ` · ${formatRate(rate, cut.currency, unit)}`
+        : ` · ${formatMoney(cut.costMinor, cut.currency)} in all`
 
   return (
     <div className="cut-row">
       <div className="cut-head">
-        <b>{cut.lengthMm === null ? `Cut ${cut.position + 1} — unmeasured` : `Cut ${cut.position + 1} — ${remainingLabel} left`}</b>
+        <b>
+          {cut.lengthMm === null ? `Cut ${cut.position + 1} — unmeasured` : `Cut ${cut.position + 1} — ${remainingLabel} left`}
+          {priceLabel}
+        </b>
         {canRemove && (
           <button type="button" className="button plain" disabled={busy} onClick={() => void remove()}>
             Remove

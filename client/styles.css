@@ -900,6 +900,12 @@ a.button {
 .cut-row .button {
   margin-top: 0.4rem;
 }
+.cut-summary {
+  margin: 0.35rem 0 0.6rem;
+}
+.cut-summary p {
+  margin: 0.1rem 0;
+}
 
 /* ---------- shopping list ---------- */
 

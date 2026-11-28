@@ -115,9 +115,11 @@ fabric_cut(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
            -- the physical piece: the 3 m bolt, or the 2 m remnant of the same
            -- linen. A cut cannot move to another fabric; the last cut cannot
            -- be deleted (a fabric keeps at least one piece). There is no
-           -- stored fabric-level length: the meter, the row, the filter and
-           -- the shortfall all read the SUM over cuts. Wash state is
-           -- v2-plan §17 (pre/post-wash), not built yet.
+           -- stored fabric-level length or price: the meter, the row, the
+           -- filter and the shortfall all read the SUM over cuts.
+           -- The price per length is derived in the client (client/pricing.ts):
+           -- length-weighted, per currency, never stored (v2-plan §16).
+           -- Wash state is v2-plan §17 (pre/post-wash), not built yet.
 
 fabric_photo(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
              content_type, bytes BLOB, width_px, height_px)

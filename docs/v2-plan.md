@@ -354,6 +354,15 @@ repository, display on the detail screen and in costing (§4).
 nowhere — one number, in the units the person reads. A cut with a price and no length: show the
 total, no rate. Price on both the fabric and its cuts? No — money has one home.
 
+**Built 2026-11-28.** The columns moved with §15's migration. The derived rate is
+`client/pricing.ts` (pure, 9 tests): **length-weighted** — rated cost over the length it covers, per
+currency — so two pieces are not the mean of their two rates, and a priced piece with no measured
+length is in the total but not the rate (the screen says *"over 1 of 2 pieces"*). The unit follows
+the device preference (`$12.40/m` or `$11.34/yd`, never both), and `rateUnitLabel` is deliberately
+**not** `unitLabel('fabricLength')`, which is millimetres — that mistake would have quoted a price
+per millimetre. Each cut's own rate shows on its row; the fabric's Worth line and the project's Cost
+lines both read the cuts, so a project is costed at the piece it took. Nothing is stored.
+
 ---
 
 ## 17. Pre- and post-wash length — S (after 15)

@@ -98,3 +98,30 @@ test('costing needs a real project', async () => {
   const app = await freshApp()
   assert.equal((await app.request('/api/projects/ghost/cost')).status, 404)
 })
+
+test('a project that takes one cut is costed at that cut, not the cloth', async () => {
+  const app = await freshApp()
+  // Two pieces of the same linen at different prices: the sale remnant and the
+  // full-price bolt (v2-plan §16).
+  const bolt = await fabricWithCut(app, { name: 'Washed linen' }, { lengthMm: 3000, costMinor: 4500, currency: 'USD' })
+  const remnant = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${bolt.id}/cuts`, json({ lengthMm: 2000, costMinor: 2800, currency: 'USD' })),
+  )
+
+  const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Shirt', status: 'planned' })))
+  await app.request(`/api/projects/${project.id}/allocations`, {
+    ...put({ fabrics: [{ cutId: remnant.id, lengthMmUsed: 2000 }], threads: [], notions: [] }),
+  })
+
+  const cost = await readJson<ProjectCost>(await app.request(`/api/projects/${project.id}/cost`))
+  // The remnant's price, named as the piece — not the two pieces' sum.
+  assert.deepEqual(
+    cost.lines.map((line) => [line.name, line.costMinor]),
+    [['Washed linen — cut 2', 2800]],
+  )
+  assert.deepEqual(cost.totals, [{ currency: 'USD', minor: 2800 }])
+
+  // And the stash is worth the sum of the pieces.
+  const status = await readJson<Status>(await app.request('/api/summary'))
+  assert.deepEqual(status.stashValue, [{ currency: 'USD', minor: 7300 }])
+})
