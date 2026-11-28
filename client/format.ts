@@ -1,5 +1,8 @@
 /** Display helpers. Pure, so they are unit-tested without a DOM. */
 
+import { rateMinorPerUnit, rateUnitLabel } from './pricing'
+import type { LengthUnit } from './units'
+
 export function formatLengthMm(millimetres: number | null | undefined): string {
   if (millimetres === null || millimetres === undefined) return '—'
   if (millimetres < 1000) return `${Math.round(millimetres)} mm`
@@ -32,6 +35,20 @@ export function formatMoney(minorUnits: number | null | undefined, currency: str
   } catch {
     return `${(minorUnits / 100).toFixed(2)} ${currency}`
   }
+}
+
+/**
+ * A price per length, in the device's unit: one number, in the units the person
+ * reads (the issue's decision — show the metre or the yard, never both). The
+ * stored rate is per metre; a yard is 0.9144 of one.
+ */
+export function formatRate(
+  minorPerMetre: number | null | undefined,
+  currency: string | null | undefined,
+  unit: LengthUnit,
+): string {
+  if (minorPerMetre === null || minorPerMetre === undefined || !currency) return '—'
+  return `${formatMoney(rateMinorPerUnit(minorPerMetre, unit), currency)}/${rateUnitLabel(unit)}`
 }
 
 export function formatDay(isoDate: string | null | undefined): string {

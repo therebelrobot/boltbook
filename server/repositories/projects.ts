@@ -182,6 +182,12 @@ export class ProjectRepository {
 
   setAllocations(id: string, allocations: ProjectAllocations, nowIso: string): Project {
     this.#require(id)
+    // The tables key on (project, target), so a repeated target is a 400 with a
+    // sentence rather than a constraint error swallowed as a 500. A person taps
+    // "Add" twice; the second tap should be told, not crash.
+    this.#assertUnique(allocations.fabrics.map((allocation) => allocation.cutId), 'fabric cut')
+    this.#assertUnique(allocations.threads.map((allocation) => allocation.threadId), 'thread')
+    this.#assertUnique(allocations.notions.map((allocation) => allocation.notionId), 'notion')
     for (const allocation of allocations.fabrics) this.#assertCutExists(allocation.cutId)
     for (const allocation of allocations.threads) this.#assertExists('thread', allocation.threadId)
     for (const allocation of allocations.notions) this.#assertExists('notion', allocation.notionId)
@@ -215,6 +221,12 @@ export class ProjectRepository {
   #assertExists(kind: 'thread' | 'notion', targetId: string): void {
     const row = this.database.prepare(`SELECT 1 AS present FROM ${kind} WHERE id = ?`).get(targetId) as Row | undefined
     if (!row) throw new RecordValidationError(`No ${kind} with id ${targetId}.`)
+  }
+
+  #assertUnique(ids: readonly string[], label: string): void {
+    if (new Set(ids).size !== ids.length) {
+      throw new RecordValidationError(`A ${label} can be allocated only once. Change its amount instead of adding it twice.`)
+    }
   }
 
   #assertCutExists(cutId: string): void {
