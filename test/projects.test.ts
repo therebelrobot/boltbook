@@ -119,12 +119,18 @@ test('two cuts of one fabric can be allocated together', async () => {
   )
   assert.equal(allocated.status, 200)
   const updated = await readJson<Project>(allocated)
+
+  // Assert the fact, not the id order: cut ids are UUIDs, so a comparison on
+  // their sort order passed locally and failed on CI.
+  const amountByCut = new Map(updated.allocations.fabrics.map((entry) => [entry.cutId, entry.lengthMmUsed]))
+  assert.equal(amountByCut.get(fabric.cutId), 1500)
+  assert.equal(amountByCut.get(second.id), 400)
+
+  // The response itself keeps the pieces of a cloth together, in cut order —
+  // that order is the API's promise, so assert it once here.
   assert.deepEqual(
-    updated.allocations.fabrics.map((entry) => [entry.cutId, entry.lengthMmUsed]),
-    [
-      [fabric.cutId, 1500],
-      [second.id, 400],
-    ],
+    updated.allocations.fabrics.map((entry) => entry.cutId),
+    [fabric.cutId, second.id],
   )
 })
 
