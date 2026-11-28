@@ -4,6 +4,7 @@ import { ColoursEditor } from '../components/ColoursEditor'
 import { CutsEditor } from '../components/CutsEditor'
 import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
+import { PhotoFilters, photoFilterStyle } from '../components/PhotoFilters'
 import { useToast } from '../components/Toast'
 import { navigate } from '../router'
 import { preparePhoto, type PreparedPhoto } from '../photo'
@@ -148,6 +149,8 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
 
   return (
     <>
+      <PhotoFilters photos={photos} />
+
       {photos.length > 0 && (
         <div className="photo-grid detail-photos">
           {photos.map((photo) => (
@@ -157,6 +160,7 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
                 alt=""
                 width={photo.widthPx ?? undefined}
                 height={photo.heightPx ?? undefined}
+                style={photoFilterStyle(photo)}
               />
             </figure>
           ))}

@@ -619,7 +619,13 @@ a.button {
   border: 1px solid var(--line);
   display: block;
 }
-.photo-grid button {
+/*
+ * The remove × on a photo. Scoped to the two named buttons: a blanket
+ * `.photo-grid button` rule also caught the photo *picker* in the colour-match
+ * view and turned it into a 32px circle in the corner.
+ */
+.photo-grid button.photo-remove,
+.photo-grid figure > button[aria-label='Remove photo'] {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -643,6 +649,26 @@ a.button {
   font-size: 0.75rem;
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.65);
+}
+
+/* ---------- white balance ---------- */
+
+.colour-source.is-reference img {
+  outline: 2px solid var(--accent, #8a6d4b);
+  outline-offset: 2px;
+}
+.wb-preview {
+  margin: 0.5rem 0;
+  text-align: center;
+}
+.wb-preview img {
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 10px;
+  background: #111;
+}
+.wb-preview img.picking {
+  cursor: crosshair;
 }
 
 /* ---------- colour swatches ---------- */
@@ -717,11 +743,28 @@ a.button {
   flex: 1;
   min-width: 0;
 }
+/*
+ * The colour-source button wraps the photo. It must fill its grid cell: a
+ * button sized by its content collapses the image inside it, because the img
+ * is `width: 100%` of a shrink-to-fit parent.
+ */
 .colour-source {
+  display: block;
+  position: static;
+  width: 100%;
+  height: auto;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  color: inherit;
   cursor: pointer;
+}
+.photo-grid figcaption {
+  margin-top: 0.2rem;
+  font-size: 0.6875rem;
+  text-align: center;
+  color: var(--text-muted);
 }
 .photo-role {
   position: absolute;

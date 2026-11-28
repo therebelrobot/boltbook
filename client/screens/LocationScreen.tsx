@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { photoFilterStyle } from '../components/PhotoFilters'
 import { navigate } from '../router'
 import { api, photoUrl } from '../api'
 import { fabricRemaining, formatQuantity, joinMeta } from '../format'
@@ -93,6 +94,7 @@ export function LocationScreen({ name }: LocationScreenProps) {
                     alt=""
                     width={44}
                     height={44}
+                    style={photoFilterStyle(fabric.photos[0])}
                   />
                 ) : (
                   <span className="swatch" aria-hidden="true">

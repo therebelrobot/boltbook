@@ -23,8 +23,8 @@ const PARENT_TABLES: Record<PhotoEntityType, string> = {
 }
 
 /** Metadata only; the bytes are fetched by id so a list never loads image data. */
-const PHOTO_COLUMNS = `id, entity_type, entity_id, position, role, content_type, width_px, height_px,
-  LENGTH(bytes) AS byte_size, created_at`
+const PHOTO_COLUMNS = `id, entity_type, entity_id, position, role, wb_red, wb_green, wb_blue,
+  content_type, width_px, height_px, LENGTH(bytes) AS byte_size, created_at`
 
 /** A sane ceiling: photos are rows, so the database carries them. */
 export const MAX_PHOTOS_PER_RECORD = 20
@@ -47,6 +47,11 @@ function toPhoto(row: Row): Photo {
     entityId: String(row.entity_id),
     position: Number(row.position),
     role: String(row.role) === 'swatch' ? 'swatch' : 'photo',
+    whiteBalance: {
+      red: Number(row.wb_red ?? 1),
+      green: Number(row.wb_green ?? 1),
+      blue: Number(row.wb_blue ?? 1),
+    },
     contentType: String(row.content_type),
     widthPx: row.width_px === null || row.width_px === undefined ? null : Number(row.width_px),
     heightPx: row.height_px === null || row.height_px === undefined ? null : Number(row.height_px),
@@ -134,6 +139,32 @@ export class PhotoRepository {
       .get(photoId, entityType, entityId) as Row | undefined
     if (!row) return null
     return { contentType: String(row.content_type), bytes: Buffer.from(row.bytes as Uint8Array) }
+  }
+
+  /** One photo's metadata, or null. */
+  get(entityType: PhotoEntityType, entityId: string, photoId: string): Photo | null {
+    const row = this.database
+      .prepare(`SELECT ${PHOTO_COLUMNS} FROM photo WHERE id = ? AND entity_type = ? AND entity_id = ?`)
+      .get(photoId, entityType, entityId) as Row | undefined
+    return row ? toPhoto(row) : null
+  }
+
+  /** The gains a photo is drawn with. `1,1,1` is no correction. */
+  setWhiteBalance(
+    entityType: PhotoEntityType,
+    entityId: string,
+    photoId: string,
+    gains: { red: number; green: number; blue: number },
+  ): Photo {
+    const row = this.database
+      .prepare('SELECT 1 AS present FROM photo WHERE id = ? AND entity_type = ? AND entity_id = ?')
+      .get(photoId, entityType, entityId) as Row | undefined
+    if (!row) throw new RecordNotFoundError(`No photo ${photoId} on ${entityType} ${entityId}.`)
+    const bounded = (value: number): number => Math.min(4, Math.max(0.25, value))
+    this.database
+      .prepare('UPDATE photo SET wb_red = ?, wb_green = ?, wb_blue = ? WHERE id = ?')
+      .run(bounded(gains.red), bounded(gains.green), bounded(gains.blue), photoId)
+    return toPhoto(this.database.prepare(`SELECT ${PHOTO_COLUMNS} FROM photo WHERE id = ?`).get(photoId) as Row)
   }
 
   /** What a photo is of — ordinary, or a flat patch of colour. */

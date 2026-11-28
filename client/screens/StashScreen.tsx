@@ -4,6 +4,7 @@ import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
 import { useToast } from '../components/Toast'
+import { photoFilterStyle } from '../components/PhotoFilters'
 import { navigate, useRoute } from '../router'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import { fabricOriginal, fabricRemaining, formatQuantity, joinMeta, remainingFraction } from '../format'
@@ -35,7 +36,16 @@ function TagLine({ item }: { item: Record_ }) {
  *  URL from the tab it happens to be rendered under. */
 function RowThumb({ photo, label }: { photo: Photo | undefined; label: string }) {
   if (photo) {
-    return <img className="swatch" src={photoUrl(photo.entityType, photo.entityId, photo.id)} alt="" width={44} height={44} />
+    return (
+      <img
+        className="swatch"
+        src={photoUrl(photo.entityType, photo.entityId, photo.id)}
+        alt=""
+        width={44}
+        height={44}
+        style={photoFilterStyle(photo)}
+      />
+    )
   }
   return (
     <span className="swatch" aria-hidden="true">

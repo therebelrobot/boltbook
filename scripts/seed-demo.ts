@@ -63,7 +63,12 @@ function chunk(type: string, data: Uint8Array): Buffer {
 }
 
 /** Vertical bands of colour — a print repeat, or a selvedge seen flat. */
-function bandedPng(width: number, height: number, colours: Array<[number, number, number]>): Buffer {
+function bandedPng(
+  width: number,
+  height: number,
+  colours: Array<[number, number, number]>,
+  cast: [number, number, number] = [1, 1, 1],
+): Buffer {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width, 0)
   header.writeUInt32BE(height, 4)
@@ -76,9 +81,9 @@ function bandedPng(width: number, height: number, colours: Array<[number, number
     for (let x = 0; x < width; x += 1) {
       const band = colours[Math.min(colours.length - 1, Math.floor((x / width) * colours.length))]!
       const offset = rowStart + 1 + x * 3
-      raw[offset] = band[0]
-      raw[offset + 1] = band[1]
-      raw[offset + 2] = band[2]
+      raw[offset] = Math.min(255, Math.round(band[0] * cast[0]))
+      raw[offset + 1] = Math.min(255, Math.round(band[1] * cast[1]))
+      raw[offset + 2] = Math.min(255, Math.round(band[2] * cast[2]))
     }
   }
   return Buffer.concat([
@@ -184,6 +189,23 @@ async function main(): Promise<void> {
             ])
           : solidPng(600, 450, colour)
       await uploadPhoto(created.id, image)
+      // A second shot of the same linen under warm indoor light — the case the
+      // colour-match view exists for (v2-plan §21).
+      if (created.name === 'Washed linen') {
+        await uploadPhoto(
+          created.id,
+          bandedPng(
+            600,
+            450,
+            [
+              [233, 224, 205],
+              [154, 172, 136],
+              [58, 74, 104],
+            ],
+            [1.22, 1, 0.8],
+          ),
+        )
+      }
     }
   }
   // Roll interfacing is cloth: it has a width and a running length, so it is a

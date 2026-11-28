@@ -37,6 +37,18 @@ export const photoRoleSchema = z.object({
   role: z.enum(['photo', 'swatch']),
 })
 
+/** One PATCH for a photo's rendering: what it is of, and how it is colour-corrected. */
+export const photoPatchSchema = z.object({
+  role: z.enum(['photo', 'swatch']).optional(),
+  whiteBalance: z
+    .object({
+      red: z.number().min(0.25).max(4),
+      green: z.number().min(0.25).max(4),
+      blue: z.number().min(0.25).max(4),
+    })
+    .optional(),
+})
+
 /** Tags are sent as names; the store creates any that do not exist yet. */
 const tagList = z.array(z.string().trim().min(1).max(60)).max(30).default([])
 

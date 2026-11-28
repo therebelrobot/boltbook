@@ -265,7 +265,7 @@ GET    /api/fabrics                   list + filters (?fibre=&minLengthMm=&locat
 POST   /api/fabrics/:id/swatches       a colour key
 PUT    /api/fabrics/:id/swatches/:swatchId
 DELETE /api/fabrics/:id/swatches/:swatchId
-PATCH  /api/photos/:entityType/:id/:photoId   { role: photo | swatch }
+PATCH  /api/photos/:entityType/:id/:photoId   { role?, whiteBalance? }
 POST   /api/fabrics
 GET    /api/fabrics/:id
 PUT    /api/fabrics/:id

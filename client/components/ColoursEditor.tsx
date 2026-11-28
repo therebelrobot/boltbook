@@ -49,7 +49,7 @@ export function ColoursEditor({ fabricId, swatches, photos, onChanged }: Colours
         credentials: 'same-origin',
       })
       if (!response.ok) throw new Error('Could not read that photo.')
-      const { colours } = await readColours(await response.blob(), 6)
+      const { colours } = await readColours(await response.blob(), 6, photo.whiteBalance)
       if (colours.length === 0) throw new Error('That photo has no colours to read.')
       setReading({ photo, proposals: colours })
     } catch (caught) {
