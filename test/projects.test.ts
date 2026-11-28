@@ -83,6 +83,51 @@ test('allocating something that does not exist is refused', async () => {
   assert.equal(response.status, 400)
 })
 
+test('allocating the same cut twice is a 400, not a crash', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app)
+  const project = await makeProject(app)
+
+  // A person taps "Add fabric" twice; the second tap must be told, not 500.
+  const response = await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [
+        { cutId: fabric.cutId, lengthMmUsed: 1000 },
+        { cutId: fabric.cutId, lengthMmUsed: 500 },
+      ],
+    }),
+  )
+  assert.equal(response.status, 400)
+  assert.match((await readJson<{ message: string }>(response)).message, /only once/)
+})
+
+test('two cuts of one fabric can be allocated together', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const second = await readJson<{ id: string }>(await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 500 })))
+  const project = await makeProject(app)
+
+  const allocated = await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [
+        { cutId: fabric.cutId, lengthMmUsed: 1500 },
+        { cutId: second.id, lengthMmUsed: 400 },
+      ],
+    }),
+  )
+  assert.equal(allocated.status, 200)
+  const updated = await readJson<Project>(allocated)
+  assert.deepEqual(
+    updated.allocations.fabrics.map((entry) => [entry.cutId, entry.lengthMmUsed]),
+    [
+      [fabric.cutId, 1500],
+      [second.id, 400],
+    ],
+  )
+})
+
 test('shortfall is zero when the stash covers the plan', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app, { lengthMm: 3000 })

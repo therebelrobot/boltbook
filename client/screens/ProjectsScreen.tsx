@@ -123,9 +123,26 @@ function AllocationEditor({ project, onChanged }: { project: Project; onChanged:
       threads: [...allocations.threads],
       notions: [...allocations.notions],
     }
-    if (kind === 'fabrics') next.fabrics.push({ cutId: id, lengthMmUsed: toNumberOrNull(raw) })
-    if (kind === 'threads') next.threads.push({ threadId: id, lengthMUsed: toNumberOrNull(raw) })
-    if (kind === 'notions') next.notions.push({ notionId: id, quantityUsed: toNumberOrNull(raw) })
+    // Adding something already allocated updates its amount rather than sending
+    // a duplicate the server has to refuse.
+    if (kind === 'fabrics') {
+      const at = next.fabrics.findIndex((entry) => entry.cutId === id)
+      const entry = { cutId: id, lengthMmUsed: toNumberOrNull(raw) }
+      if (at >= 0) next.fabrics[at] = entry
+      else next.fabrics.push(entry)
+    }
+    if (kind === 'threads') {
+      const at = next.threads.findIndex((entry) => entry.threadId === id)
+      const entry = { threadId: id, lengthMUsed: toNumberOrNull(raw) }
+      if (at >= 0) next.threads[at] = entry
+      else next.threads.push(entry)
+    }
+    if (kind === 'notions') {
+      const at = next.notions.findIndex((entry) => entry.notionId === id)
+      const entry = { notionId: id, quantityUsed: toNumberOrNull(raw) }
+      if (at >= 0) next.notions[at] = entry
+      else next.notions.push(entry)
+    }
     void apply(next)
   }
 
