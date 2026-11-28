@@ -111,7 +111,13 @@ fabric(id PK, name, fibre, weight, colour, print_type, width_mm,
 
 fabric_cut(id PK, fabric_id FK→fabric ON DELETE CASCADE, position,
            length_mm, original_length_mm, cost_minor, currency,
-           acquired_on, created_at, updated_at)
+           acquired_on, length_pre_wash_mm, length_post_wash_mm, washed_on,
+           created_at, updated_at)
+           -- BUILT 2026-11-28 (migration 13, v2-plan §17): the measurements
+           -- either side of the first wash and the day. Null washed_on means
+           -- "no wash recorded", which is not the same claim as "never
+           -- washed" — existing cut rows are left null rather than guessed.
+           -- length_mm stays the remaining length and is post-wash.
            -- the physical piece: the 3 m bolt, or the 2 m remnant of the same
            -- linen. A cut cannot move to another fabric; the last cut cannot
            -- be deleted (a fabric keeps at least one piece). There is no

@@ -25,6 +25,11 @@ import { DatabaseSync } from 'node:sqlite'
  *     names the cut it took: `project_fabric` becomes `project_cut`. The
  *     backfill gives every existing fabric exactly one cut carrying the values
  *     its row held, and every existing allocation points at that cut.
+ * 13 — wash state on a cut: `length_pre_wash_mm` (the cloth as it measured
+ *     before its first wash), `length_post_wash_mm` (as it measures after) and
+ *     `washed_on`. No backfill: an existing cut has no wash record, and
+ *     inventing one would be a measurement nobody took. `length_mm` stays the
+ *     remaining length and is post-wash by definition.
  */
 /** Exported for the migration tests: they build an older schema and step it forward. */
 export const MIGRATIONS: string[] = [
@@ -467,6 +472,18 @@ export const MIGRATIONS: string[] = [
     ALTER TABLE fabric DROP COLUMN cost_minor;
     ALTER TABLE fabric DROP COLUMN currency;
     ALTER TABLE fabric DROP COLUMN acquired_on;`,
+
+   // Shrinkage, recorded on the piece. Linen and cotton shrink, and one number
+   // cannot be right both before and after the wash: the shortfall inherits
+   // whichever it was. These columns hold both measurements and the day; the
+   // remaining length stays post-wash by definition.
+   //
+   // No backfill. An existing cut has no wash record, and filling `washed_on`
+   // would be inventing the day someone washed their cloth; null means "no wash
+   // recorded", which the screen says in those words.
+   `ALTER TABLE fabric_cut ADD COLUMN length_pre_wash_mm INTEGER;
+    ALTER TABLE fabric_cut ADD COLUMN length_post_wash_mm INTEGER;
+    ALTER TABLE fabric_cut ADD COLUMN washed_on TEXT;`,
 ]
 
 export type Database = DatabaseSync

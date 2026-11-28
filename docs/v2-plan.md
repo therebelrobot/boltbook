@@ -389,6 +389,20 @@ definition.
 - **A second wash.** Edit the post-wash number; no wash history in v2. A history table is the honest
   long-term shape and not worth the rows yet.
 
+**Built 2026-11-28.** `length_pre_wash_mm`, `length_post_wash_mm` and `washed_on` on `fabric_cut`
+(migration 13, **no backfill** — an existing cut has no wash record, and filling the date would
+invent the day someone washed their cloth). `length_mm` stays the remaining length and is post-wash
+by definition. Two invariants at write: a post-wash figure above the pre-wash one is refused, and
+what is left cannot exceed the most recent measurement. The shrinkage line is `client/wash.ts`
+(pure, 6 tests) — *"3.00 m → 2.85 m, −5%"*, in the device's unit. **Null `washed_on` reads as "no
+wash recorded", not "never washed"**; the cut says so in those words, labels its remaining figure
+*pre-wash*, and the shortfall line carries `unwashed: true` so the allocation screen can say what is
+left may still shrink.
+
+The fabric **list row deliberately stays uncluttered**: nearly every piece is unwashed, so a warning
+on every row becomes wallpaper. The flag lives where the number is acted on — on the cut, and on the
+shortfall line that answers *"do I have enough"*.
+
 ---
 
 ## 18. Colour swatches — M (L with the reader)

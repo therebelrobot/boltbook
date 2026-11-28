@@ -32,6 +32,8 @@ export const FABRIC_MEASURES: readonly MeasureSpec[] = [
 export const FABRIC_CUT_MEASURES: readonly MeasureSpec[] = [
   { canonical: 'lengthMm', imperial: 'lengthYd', kind: 'fabricLength' },
   { canonical: 'originalLengthMm', imperial: 'originalLengthYd', kind: 'fabricLength' },
+  { canonical: 'lengthPreWashMm', imperial: 'lengthPreWashYd', kind: 'fabricLength' },
+  { canonical: 'lengthPostWashMm', imperial: 'lengthPostWashYd', kind: 'fabricLength' },
 ]
 
 export const THREAD_MEASURES: readonly MeasureSpec[] = [

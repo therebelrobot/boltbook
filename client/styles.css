@@ -391,6 +391,15 @@ a.button {
   font-size: 0.8125rem;
   font-weight: 600;
 }
+/*
+ * A row can carry more than one flag — "Short 0.33 yd" and "No wash recorded"
+ * sit next to each other, and as inline spans they ran together into one
+ * unreadable sentence. Each flag is its own line.
+ */
+.short-line,
+.warn-line {
+  display: block;
+}
 
 /* ---------- forms ---------- */
 .field {

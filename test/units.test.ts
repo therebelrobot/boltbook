@@ -65,8 +65,8 @@ test('an imperial response renames the measure fields', () => {
 
 test('shortfall lines carry their unit when imperial', () => {
   const lines = [
-    { kind: 'fabric' as const, targetId: 'f1', needed: 2800, available: 2500, short: 300, tooNarrow: false },
-    { kind: 'notion' as const, targetId: 'n1', needed: 12, available: 24, short: 0, tooNarrow: false },
+    { kind: 'fabric' as const, targetId: 'f1', needed: 2800, available: 2500, short: 300, tooNarrow: false, unwashed: false },
+    { kind: 'notion' as const, targetId: 'n1', needed: 12, available: 24, short: 0, tooNarrow: false, unwashed: false },
   ]
   const metric = presentShortfallLines(lines, 'metric')
   assert.equal(metric.lines[0]!.short, 300)

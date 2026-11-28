@@ -229,6 +229,67 @@ test('the FTS rebuild keeps the fields it already indexed, and gains artist', as
   assert.ok(notesHit, 'the pre-existing fields are still indexed')
 })
 
+test('a cut records its lengths either side of the first wash', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' })
+  const washed = await readJson<{
+    lengthMm: number | null
+    lengthPreWashMm: number | null
+    lengthPostWashMm: number | null
+    washedOn: string | null
+  }>(
+    await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, {
+      ...put({ lengthMm: 2850, lengthPreWashMm: 3000, lengthPostWashMm: 2850, washedOn: '2026-11-20' }),
+    }),
+  )
+  assert.equal(washed.lengthPreWashMm, 3000)
+  assert.equal(washed.lengthPostWashMm, 2850)
+  assert.equal(washed.washedOn, '2026-11-20')
+  // The remaining length is the post-wash figure, by definition.
+  assert.equal(washed.lengthMm, 2850)
+})
+
+test('a wash only takes cloth away: post-wash above pre-wash is refused', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' })
+  const response = await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, {
+    ...put({ lengthPreWashMm: 3000, lengthPostWashMm: 3100, washedOn: '2026-11-20' }),
+  })
+  assert.equal(response.status, 400)
+  assert.match((await readJson<{ message: string }>(response)).message, /post-wash/)
+})
+
+test('what is left cannot exceed the post-wash measurement', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' })
+  const response = await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, {
+    ...put({ lengthMm: 2900, lengthPreWashMm: 3000, lengthPostWashMm: 2850, washedOn: '2026-11-20' }),
+  })
+  assert.equal(response.status, 400)
+
+  // At or under the post-wash figure is fine — that is what was left after cutting.
+  const ok = await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, {
+    ...put({ lengthMm: 2000, lengthPreWashMm: 3000, lengthPostWashMm: 2850, washedOn: '2026-11-20' }),
+  })
+  assert.equal(ok.status, 200)
+})
+
+test('the wash fields present in the device unit', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(
+    app,
+    { name: 'Linen' },
+    { lengthMm: 2850, lengthPreWashMm: 3000, lengthPostWashMm: 2850, washedOn: '2026-11-20' },
+  )
+  const presented = await readJson<{ cuts: Array<Record<string, unknown>> }>(
+    await app.request(`/api/fabrics/${fabric.id}?units=imperial`),
+  )
+  const cut = presented.cuts[0]!
+  assert.equal(cut.lengthPreWashYd, 3.28)
+  assert.equal(cut.lengthPostWashYd, 3.12)
+  assert.equal('lengthPreWashMm' in cut, false)
+})
+
 test('the cuts migration backfills one piece per fabric and repoints the allocations', () => {
   const database = new DatabaseSync(':memory:')
   // The schema as it was before this migration, with a v1-shaped stash:

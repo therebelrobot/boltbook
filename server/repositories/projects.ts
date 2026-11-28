@@ -71,8 +71,18 @@ export class ProjectRepository {
     if (projectIds.length === 0) return byProject
 
     const clause = `WHERE project_id IN (${placeholders(projectIds.length)})`
+    // Order by the cloth, then the piece: a person reads "cut 1, cut 2" of one
+    // fabric together. Ordering by cut id alone is UUID order — stable but
+    // meaningless, and it made a test depend on which id sorted first.
     const fabricRows = this.database
-      .prepare(`SELECT project_id, cut_id, length_mm_used FROM project_cut ${clause} ORDER BY cut_id ASC`)
+      .prepare(
+        `SELECT a.project_id, a.cut_id, a.length_mm_used
+           FROM project_cut a
+           JOIN fabric_cut c ON c.id = a.cut_id
+           JOIN fabric f ON f.id = c.fabric_id
+          WHERE a.project_id IN (${placeholders(projectIds.length)})
+          ORDER BY f.name COLLATE NOCASE ASC, c.position ASC`,
+      )
       .all(...projectIds) as Row[]
     const threadRows = this.database.prepare(`SELECT * FROM project_thread ${clause}`).all(...projectIds) as Row[]
     const notionRows = this.database.prepare(`SELECT * FROM project_notion ${clause}`).all(...projectIds) as Row[]
@@ -308,6 +318,7 @@ export class ProjectRepository {
 
     const remaining: Record<string, number | null> = {}
     const widthMm: Record<string, number | null> = {}
+    const unwashed: Record<string, boolean> = {}
 
     // The claim is against a cut, so what is "left" is that cut's remaining —
     // the fabric's other cuts are other pieces of cloth.
@@ -315,7 +326,7 @@ export class ProjectRepository {
     if (cutIds.length > 0) {
       const rows = this.database
         .prepare(
-          `SELECT c.id AS id, c.length_mm AS length_mm, f.width_mm AS width_mm
+          `SELECT c.id AS id, c.length_mm AS length_mm, c.washed_on AS washed_on, f.width_mm AS width_mm
              FROM fabric_cut c JOIN fabric f ON f.id = c.fabric_id
             WHERE c.id IN (${placeholders(cutIds.length)})`,
         )
@@ -323,6 +334,8 @@ export class ProjectRepository {
       for (const row of rows) {
         remaining[keyOf('fabric', String(row.id))] = nullableNumber(row.length_mm)
         widthMm[keyOf('fabric', String(row.id))] = nullableNumber(row.width_mm)
+        // No wash recorded: the remaining length is a pre-wash figure.
+        unwashed[keyOf('fabric', String(row.id))] = nullableText(row.washed_on) === null
       }
     }
 
@@ -346,6 +359,7 @@ export class ProjectRepository {
       remaining,
       reserved: this.#reserved(projectId),
       widthMm,
+      unwashed,
       requiredWidthMm: this.#requiredFabricWidth(project.patternViewId),
     })
   }

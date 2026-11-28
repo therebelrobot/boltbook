@@ -156,9 +156,9 @@ function AllocationEditor({ project, onChanged }: { project: Project; onChanged:
   }
 
   const rows = [
-    ...allocations.fabrics.map((entry, index) => ({ kind: 'fabrics' as const, index, line: lines.find((line) => line.kind === 'fabric' && line.targetId === entry.cutId), label: nameFor({ kind: 'fabric', targetId: entry.cutId, needed: entry.lengthMmUsed, available: 0, short: 0, tooNarrow: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
-    ...allocations.threads.map((entry, index) => ({ kind: 'threads' as const, index, line: lines.find((line) => line.kind === 'thread' && line.targetId === entry.threadId), label: nameFor({ kind: 'thread', targetId: entry.threadId, needed: entry.lengthMUsed, available: 0, short: 0, tooNarrow: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
-    ...allocations.notions.map((entry, index) => ({ kind: 'notions' as const, index, line: lines.find((line) => line.kind === 'notion' && line.targetId === entry.notionId), label: nameFor({ kind: 'notion', targetId: entry.notionId, needed: entry.quantityUsed, available: 0, short: 0, tooNarrow: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
+    ...allocations.fabrics.map((entry, index) => ({ kind: 'fabrics' as const, index, line: lines.find((line) => line.kind === 'fabric' && line.targetId === entry.cutId), label: nameFor({ kind: 'fabric', targetId: entry.cutId, needed: entry.lengthMmUsed, available: 0, short: 0, tooNarrow: false, unwashed: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
+    ...allocations.threads.map((entry, index) => ({ kind: 'threads' as const, index, line: lines.find((line) => line.kind === 'thread' && line.targetId === entry.threadId), label: nameFor({ kind: 'thread', targetId: entry.threadId, needed: entry.lengthMUsed, available: 0, short: 0, tooNarrow: false, unwashed: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
+    ...allocations.notions.map((entry, index) => ({ kind: 'notions' as const, index, line: lines.find((line) => line.kind === 'notion' && line.targetId === entry.notionId), label: nameFor({ kind: 'notion', targetId: entry.notionId, needed: entry.quantityUsed, available: 0, short: 0, tooNarrow: false, unwashed: false }, fabrics.items ?? [], threads.items ?? [], notions.items ?? [], unit) })),
   ]
 
   return (
@@ -181,6 +181,7 @@ function AllocationEditor({ project, onChanged }: { project: Project; onChanged:
               <span className="short-line">Short {neededLabel(row.line.kind, row.line.short, unit)}</span>
             )}
             {row.line?.tooNarrow && <span className="warn-line">Too narrow for the pattern</span>}
+            {row.line?.unwashed && <span className="warn-line">No wash recorded — what is left may shrink</span>}
           </span>
           <button type="button" className="button plain" onClick={() => removeAt(row.kind, row.index)} aria-label="Remove allocation">
             Remove

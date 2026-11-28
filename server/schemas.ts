@@ -39,10 +39,15 @@ export const fabricInputSchema = z.object({
   tags: tagList,
 })
 
-/** The cut is the piece: its own lengths, price and acquisition date. */
+/** The cut is the piece: its own lengths, price, acquisition date and wash state. */
 export const fabricCutInputSchema = z.object({
   lengthMm: optionalMillimetres,
   originalLengthMm: optionalMillimetres,
+  // The two measurements around the first wash, and the day. Null `washedOn`
+  // means "no wash recorded", which is not the same claim as "never washed".
+  lengthPreWashMm: optionalMillimetres,
+  lengthPostWashMm: optionalMillimetres,
+  washedOn: optionalDate,
   costMinor: optionalCost,
   currency: optionalCurrency,
   acquiredOn: optionalDate,

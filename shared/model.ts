@@ -43,10 +43,16 @@ export interface FabricCut {
   id: string
   fabricId: string
   position: number
-  /** Remaining length, post-purchase as measured. */
+  /** Remaining length — post-wash by definition (v2-plan §17). */
   lengthMm: number | null
-  /** What was bought, as the receipt says. */
+  /** What was bought, as the receipt says. Not the same as the pre-wash measurement. */
   originalLengthMm: number | null
+  /** The cloth as it measured before its first wash. May be corrected from `originalLengthMm`. */
+  lengthPreWashMm: number | null
+  /** As it measured after that wash — the shrinkage record. */
+  lengthPostWashMm: number | null
+  /** The day of the first wash. Null means **no wash recorded**, not "never washed". */
+  washedOn: string | null
   costMinor: number | null
   currency: string | null
   acquiredOn: string | null
@@ -57,6 +63,9 @@ export interface FabricCut {
 export interface FabricCutInput {
   lengthMm: number | null
   originalLengthMm: number | null
+  lengthPreWashMm: number | null
+  lengthPostWashMm: number | null
+  washedOn: string | null
   costMinor: number | null
   currency: string | null
   acquiredOn: string | null
@@ -352,6 +361,12 @@ export interface ShortfallLine {
   short: number
   /** Fabric narrower than the pattern asks for. A warning, not a shortfall. */
   tooNarrow: boolean
+  /**
+   * Fabric only: the cut has **no wash recorded**, so its remaining length is a
+   * pre-wash figure and may still shrink (v2-plan §17). A warning, not a
+   * shortfall — the cloth is there, it is just not promised to stay.
+   */
+  unwashed: boolean
 }
 
 /** One line of a project's shopping list: what to buy, and how much. */
