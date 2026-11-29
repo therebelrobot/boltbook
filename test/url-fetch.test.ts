@@ -1,0 +1,168 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  MAX_REDIRECTS,
+  UrlFetchError,
+  fetchPage,
+  isBlockedAddress,
+  parseFetchableUrl,
+  resolvePublicAddress,
+  type FetchRequestOptions,
+  type FetchResponse,
+  type Resolver,
+} from '../server/urlFetch'
+
+/**
+ * The fetch guard (v2-plan §19). This is the app making a request to a host
+ * the person did not type, so it is an SSRF surface aimed at the box's own
+ * network. Every test here uses a **stub resolver and a stub request** — the
+ * suite makes no network calls at all.
+ */
+
+const PUBLIC = '93.184.216.34'
+const resolver = (...addresses: string[]): Resolver => async () => addresses
+
+const requesterReturning = (response: Partial<FetchResponse>): { requester: (options: FetchRequestOptions) => Promise<FetchResponse>; seen: FetchRequestOptions[] } => {
+  const seen: FetchRequestOptions[] = []
+  return {
+    seen,
+    requester: async (options) => {
+      seen.push(options)
+      return {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+        body: Buffer.from('<html></html>'),
+        url: options.url,
+        ...response,
+      }
+    },
+  }
+}
+
+test('private, loopback and other reserved addresses are refused', () => {
+  for (const address of [
+    '127.0.0.1',
+    '127.13.2.9',
+    '10.0.0.5',
+    '172.16.4.4',
+    '172.31.255.255',
+    '192.168.1.1',
+    '169.254.1.1',
+    '100.64.0.1',
+    '0.0.0.0',
+    '224.0.0.1',
+    '255.255.255.255',
+    '::1',
+    '::',
+    'fe80::1',
+    'fc00::1',
+    'fd12:3456::1',
+    'ff02::1',
+    '::ffff:127.0.0.1',
+  ]) {
+    assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+  }
+})
+
+test('public addresses are allowed', () => {
+  for (const address of ['93.184.216.34', '8.8.8.8', '1.1.1.1', '2606:2800:220:1:248:1893:25c8:1946']) {
+    assert.equal(isBlockedAddress(address), false, `${address} should be allowed`)
+  }
+})
+
+test('only https, with no credentials and no odd ports', () => {
+  assert.throws(() => parseFetchableUrl('http://example.com/pattern'), /https/)
+  assert.throws(() => parseFetchableUrl('ftp://example.com/x'), /https/)
+  assert.throws(() => parseFetchableUrl('https://user:pass@example.com/x'), /username or password/)
+  assert.throws(() => parseFetchableUrl('https://example.com:8080/x'), /port/)
+  assert.throws(() => parseFetchableUrl('not a url'), /web address/)
+
+  const good = parseFetchableUrl('https://example.com/patterns/archer')
+  assert.equal(good.hostname, 'example.com')
+  assert.equal(good.port, '')
+  // An explicit 443 is the standard port, and the URL parser normalises it away.
+  assert.equal(parseFetchableUrl('https://example.com:443/x').port, '')
+})
+
+test('a hostname that resolves inside the network is refused', async () => {
+  const url = parseFetchableUrl('https://internal.example.com/pattern')
+  await assert.rejects(() => resolvePublicAddress(url, resolver('127.0.0.1')), /points inside this network/)
+  await assert.rejects(() => resolvePublicAddress(url, resolver('93.184.216.34', '10.0.0.1')), /points inside this network/)
+})
+
+test('the connection is pinned to the address that was checked', async () => {
+  // DNS could answer differently a moment later; the request must still go to
+  // the address that passed the check.
+  const { requester, seen } = requesterReturning({})
+  await fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC), requester })
+  assert.equal(seen[0]!.address, PUBLIC)
+  assert.equal(seen[0]!.url, 'https://example.com/pattern')
+})
+
+test('a redirect is re-checked, and a redirect into the network is refused', async () => {
+  let hop = 0
+  const requester = async (options: FetchRequestOptions): Promise<FetchResponse> => {
+    hop += 1
+    if (hop === 1) {
+      return { status: 302, headers: { location: 'https://other.example.com/pattern' }, body: Buffer.alloc(0), url: options.url }
+    }
+    return { status: 200, headers: { 'content-type': 'text/html' }, body: Buffer.from('<html></html>'), url: options.url }
+  }
+  await fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC), requester })
+
+  // The second hop resolves to the local network.
+  const toPrivate = async (options: FetchRequestOptions): Promise<FetchResponse> => ({
+    status: 302,
+    headers: { location: 'https://internal.example.com/pattern' },
+    body: Buffer.alloc(0),
+    url: options.url,
+  })
+  await assert.rejects(
+    () => fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC, '127.0.0.1'), requester: toPrivate }),
+    /points inside this network/,
+  )
+})
+
+test('redirects are capped', async () => {
+  const requester = async (options: FetchRequestOptions): Promise<FetchResponse> => ({
+    status: 302,
+    headers: { location: '/next' },
+    body: Buffer.alloc(0),
+    url: options.url,
+  })
+  await assert.rejects(
+    () => fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC), requester }),
+    /redirected too many times/,
+  )
+})
+
+test('a page that is not HTML is refused, and a PDF is reported as a PDF', async () => {
+  const { requester } = requesterReturning({ headers: { 'content-type': 'application/json' } })
+  await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver(PUBLIC), requester }), /did not serve a web page/)
+
+  const pdf = requesterReturning({ headers: { 'content-type': 'application/pdf' }, body: Buffer.from('%PDF-1.4') })
+  const page = await fetchPage('https://example.com/pattern.pdf', { resolver: resolver(PUBLIC), requester: pdf.requester })
+  assert.equal(page.isPdf, true)
+  assert.equal(page.body, '', 'a PDF is not scraped')
+})
+
+test('an error status is reported, not swallowed', async () => {
+  const { requester } = requesterReturning({ status: 404 })
+  await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver(PUBLIC), requester }), /answered 404/)
+})
+
+test('the request says what it wants, and carries no cookies', async () => {
+  const { requester, seen } = requesterReturning({})
+  await fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC), requester })
+  const headers = seen[0]!.headers
+  assert.match(String(headers.accept), /text\/html/)
+  assert.equal('cookie' in headers, false)
+  assert.equal('authorization' in headers, false)
+})
+
+test('a fetch that never resolves is a timeout, not a hang', async () => {
+  const requester = async (): Promise<FetchResponse> => {
+    throw new UrlFetchError('That address took too long to answer.', 'timeout')
+  }
+  await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver(PUBLIC), requester }), /too long/)
+})

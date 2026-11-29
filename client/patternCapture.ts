@@ -1,4 +1,5 @@
 import { parseEnvelope, type EnvelopeSuggestion } from './envelope'
+import type { UrlPatternSuggestion } from '../shared/model'
 
 /**
  * Pattern capture: one suggestion shape, two extractors (v2-plan §20, issue #28).
@@ -78,4 +79,33 @@ export function suggestionToPattern(suggestion: EnvelopeSuggestion): Record<stri
     notes: null,
     tags: [],
   }
+}
+
+/**
+ * A URL's suggestion, as the pattern form takes it — the same shape the photo
+ * and the PDF produce, so the review sheet is one sheet.
+ */
+export function urlSuggestionToPattern(suggestion: UrlPatternSuggestion): Record<string, unknown> {
+  return {
+    name: suggestion.name ?? '',
+    brand: suggestion.brand ?? null,
+    number: suggestion.number ?? null,
+    format: suggestion.format ?? 'other',
+    category: suggestion.category ?? null,
+    sizeMin: suggestion.sizeMin ?? null,
+    sizeMax: suggestion.sizeMax ?? null,
+    difficulty: null,
+    year: suggestion.year ?? null,
+    triedAndTrue: false,
+    linkUrl: suggestion.linkUrl,
+    notes: null,
+    tags: [],
+  }
+}
+
+/** How much of the form a URL's page filled, as a percentage — the honest count. */
+export function urlCoverage(suggestion: UrlPatternSuggestion): number {
+  const fields = [suggestion.name, suggestion.brand, suggestion.number, suggestion.category]
+  const found = fields.filter((field) => field !== null && field !== '').length
+  return Math.round((found / fields.length) * 100)
 }

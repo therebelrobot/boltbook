@@ -20,3 +20,4 @@ compose.override.yaml
 # pdf.js and Tesseract assets are copied from node_modules at dev/build time.
 client/public/pdfjs/
 client/public/ocr/
+demo-server.local.ts
