@@ -33,6 +33,9 @@ import { DatabaseSync } from 'node:sqlite'
  * 14 — `deleted_record`: what this instance has deleted, so a merge cannot
  *     bring a record back. Local state, never exported; a full restore clears
  *     it (v2-plan §10).
+ * 15 — `app_setting`: the instance's own settings, including the off switch
+ *     for assisted parsing. The model's API key is deliberately not here — it
+ *     is read from the environment or a `0600` file (v2-plan §20).
  * 16 — white balance on a photo: three channel gains, applied at render. The
  *     bytes are never rewritten, so the original stays the evidence and undo is
  *     free (v2-plan §21).
@@ -538,6 +541,15 @@ export const MIGRATIONS: string[] = [
       id          TEXT NOT NULL,
       deleted_at  TEXT NOT NULL,
       PRIMARY KEY (entity_type, id)
+    );`,
+
+   // The instance's own settings: a key/value pair, so a setting can be turned
+   // on and off from the app and remembered. The model's API key is **not** one
+   // of them: a credential in the database is a credential in every backup and
+   // every export (v2-plan §20).
+   `CREATE TABLE app_setting (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );`,
 ]
 

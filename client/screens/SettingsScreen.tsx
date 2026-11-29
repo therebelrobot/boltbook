@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, restoreExport, signOut } from '../api'
+import { AssistedImport } from '../components/AssistedImport'
 import { Sheet } from '../components/Sheet'
 import { joinMeta } from '../format'
 import { useUnit } from '../unitPreference'
@@ -465,6 +466,8 @@ export function SettingsScreen({ onClose, onOpenLabels, onSignedOut }: SettingsS
       <button type="button" className="button" onClick={() => mergeRef.current?.click()}>
         Merge an export…
       </button>
+
+      <AssistedImport />
 
       <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Recent activity</h3>
       <div className="card">

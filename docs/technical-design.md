@@ -61,6 +61,10 @@ server/
   locations.ts     distinct storage locations + counts, for the label sheet
   export.ts        build the zip (json + photos + pattern files)
   urlFetch.ts      the guarded fetch: https only, every address checked, pinned
+  ai.ts            the person's own model: one call, one retry, the key from
+                   the environment or a 0600 file — never the database
+  settings.ts      the instance's own settings (no credentials among them)
+  tombstones.ts    what this instance has deleted, so a merge cannot undo it
   patternExtract.ts  a page's markup → suggested fields (pure, unit-tested)
   staticAssets.ts  read dist/client into an allow-list at startup
 client/

@@ -503,6 +503,21 @@ export interface AuthStatus {
   sessionIdleMinutes: number
 }
 
+/**
+ * What a model read from a pattern (v2-plan §20). Every field is optional: a
+ * reply that cannot be read is *no suggestion*, never a half-written record.
+ */
+export interface AiSuggestion {
+  brand: string | null
+  number: string | null
+  name: string | null
+  sizeMin: string | null
+  sizeMax: string | null
+  category: string | null
+  /** The model's own words, kept for the review so a person can judge it. */
+  notes: string | null
+}
+
 export interface Status {
   ok: true
   fabricCount: number

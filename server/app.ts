@@ -27,6 +27,15 @@ import { projectCost, stashValue } from './costing'
 import { extractFromHtml } from './patternExtract'
 import { fetchFile, fetchPage, UrlFetchError, type Requester, type Resolver } from './urlFetch'
 import {
+  AI_BASE_URL_SETTING,
+  AI_ENABLED_SETTING,
+  AI_MODEL_SETTING,
+  AiError,
+  readAiSettings,
+  suggestFromModel,
+} from './ai'
+import { readSetting, writeSetting } from './settings'
+import {
   FABRIC_ALLOCATION_MEASURES,
   FABRIC_CUT_MEASURES,
   FABRIC_MEASURES,
@@ -1052,6 +1061,50 @@ export function createApplication(dependencies: ApplicationDependencies) {
       return context.body(new Uint8Array(file.body))
     } catch (caught) {
       if (caught instanceof UrlFetchError) throw new RecordValidationError(caught.message)
+      throw caught
+    }
+  })
+
+  // Assisted parsing (v2-plan §20) — off by default, and **absent** when it is:
+  // the route answers 404 until the person turns it on, so nothing in the app
+  // can reach it by accident.
+
+  app.get('/api/ai/settings', (context) => context.json(readAiSettings(database)))
+
+  app.put('/api/ai/settings', async (context) => {
+    const body = await readJsonBody(
+      context,
+      z.object({
+        enabled: z.boolean(),
+        baseUrl: z.string().trim().max(500).nullable(),
+        model: z.string().trim().max(200).nullable(),
+      }),
+    )
+    writeSetting(database, AI_ENABLED_SETTING, body.enabled ? 'true' : 'false')
+    writeSetting(database, AI_BASE_URL_SETTING, body.baseUrl)
+    writeSetting(database, AI_MODEL_SETTING, body.model)
+    audit(context, body.enabled ? 'assisted_import_enabled' : 'assisted_import_disabled')
+    return context.json(readAiSettings(database))
+  })
+
+  app.post('/api/ai/suggest', async (context) => {
+    if (readAiSettings(database).enabled !== true) {
+      throw new RecordNotFoundError('No such endpoint.')
+    }
+    const body = await readJsonBody(
+      context,
+      z.object({
+        text: z.string().max(20_000).optional(),
+        imageDataUrl: z.string().max(3_000_000).optional(),
+      }),
+    )
+    try {
+      const suggestion = await suggestFromModel(database, { text: body.text, imageDataUrl: body.imageDataUrl })
+      // The audit says a model was asked; it never says what was sent.
+      audit(context, 'assisted_parse')
+      return context.json({ suggestion })
+    } catch (caught) {
+      if (caught instanceof AiError) throw new RecordValidationError(caught.message)
       throw caught
     }
   })

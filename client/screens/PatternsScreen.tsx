@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, patternThumbnailUrl, photoUrl, uploadPatternFile, uploadPatternThumbnail, uploadPhoto } from '../api'
 import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
 import { PatternFileField } from '../components/PatternFileField'
+import { AssistedParse } from '../components/AssistedParse'
 import { PhotoField } from '../components/PhotoField'
 import { Sheet } from '../components/Sheet'
 import { ViewsEditor } from '../components/ViewsEditor'
@@ -21,7 +22,7 @@ import {
   urlSuggestionToPattern,
   type CaptureSource,
 } from '../patternCapture'
-import type { UrlPatternSuggestion } from '../../shared/model'
+import type { AiSuggestion, UrlPatternSuggestion } from '../../shared/model'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import type { Pattern } from '../../shared/model'
 
@@ -177,6 +178,11 @@ export function PatternsScreen() {
   >(null)
   const [scan, setScan] = useState<ScanState | null>(null)
   const [urlInput, setUrlInput] = useState('')
+  // Assisted parsing is off by default, and this is null unless the person
+  // turned it on in Settings — so the entry point is *absent*, not hidden
+  // (v2-plan §20).
+  const [assistedOn, setAssistedOn] = useState(false)
+  const [assisted, setAssisted] = useState<{ text?: string; imageDataUrl?: string } | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const scanInputRef = useRef<HTMLInputElement>(null)
   const pdfInputRef = useRef<HTMLInputElement>(null)
@@ -238,6 +244,20 @@ export function PatternsScreen() {
     setUrlInput('')
     setSheet({ mode: 'url' })
   }
+
+  // Ask the settings whether assisted parsing is on. Until it answers, the
+  // entry point does not exist.
+  useEffect(() => {
+    let cancelled = false
+    api<{ enabled: boolean }>('/api/ai/settings')
+      .then((settings) => {
+        if (!cancelled) setAssistedOn(settings.enabled)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   /** A photo of the pattern: read for the form, and kept as the cover. */
   const onScanFile = async (file: File | null): Promise<void> => {
@@ -478,6 +498,11 @@ export function PatternsScreen() {
           <button type="button" className="button" onClick={openUrl}>
             From a URL
           </button>
+          {assistedOn && (
+            <button type="button" className="button" onClick={() => setAssisted({})}>
+              Ask a model
+            </button>
+          )}
           <button type="button" className="button" onClick={() => setSheet({ mode: 'create' })}>
             Add one by hand
           </button>
@@ -494,6 +519,11 @@ export function PatternsScreen() {
             <button type="button" className="button" onClick={openUrl}>
               From a URL
             </button>
+            {assistedOn && (
+              <button type="button" className="button" onClick={() => setAssisted({})}>
+                Ask a model
+              </button>
+            )}
             <span className="muted small">Reads on this device.</span>
           </div>
           <div className="card">
@@ -605,6 +635,35 @@ export function PatternsScreen() {
             </button>
           </div>
         </Sheet>
+      )}
+
+      {assisted && (
+        <AssistedParse
+          text={assisted.text}
+          imageDataUrl={assisted.imageDataUrl}
+          onClose={() => setAssisted(null)}
+          onSuggestion={(suggestion: AiSuggestion) => {
+            setAssisted(null)
+            setScan({
+              phase: 'review',
+              previewUrl: '',
+              suggestion: {
+                brand: suggestion.brand,
+                number: suggestion.number,
+                name: suggestion.name,
+                sizeMin: suggestion.sizeMin,
+                sizeMax: suggestion.sizeMax,
+                format: 'other',
+                category: suggestion.category,
+                views: [],
+              },
+              text: suggestion.notes ?? '',
+              confidence: 100,
+              source: 'photo',
+            })
+            setSheet({ mode: 'scan' })
+          }}
+        />
       )}
 
       {sheet?.mode === 'url' && (
