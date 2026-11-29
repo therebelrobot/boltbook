@@ -3,6 +3,7 @@ import type { Database } from '../database'
 import type { Tool, ToolCategory, ToolFilters, ToolInput } from '../../shared/model'
 import { TagsRepository } from './tags'
 import { PhotoRepository } from './photos'
+import { rememberDeletion } from '../tombstones'
 import { RecordNotFoundError } from '../errors'
 
 type Row = Record<string, unknown>
@@ -132,10 +133,12 @@ export class ToolRepository {
     return this.#require(id)
   }
 
-  delete(id: string): void {
+  delete(id: string, nowIso: string): void {
     this.#require(id)
     // No foreign key reaches the shared photo table, so the cascade is a step.
     this.photos.deleteAllFor('tool', id)
+    // A merge must not bring this back (v2-plan §10), so the deletion is remembered.
+    rememberDeletion(this.database, 'tool', id, nowIso)
     this.database.prepare('DELETE FROM tool WHERE id = ?').run(id)
   }
 }

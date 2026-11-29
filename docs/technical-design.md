@@ -491,9 +491,14 @@ left* always means **remaining minus reserved**.
   (`wal_checkpoint(TRUNCATE)`) and copies `boltbook.db`. Because there is no encryption, the copy
   is readable with any SQLite tool — a deliberate property (ADR 0001), not an oversight.
 - **Restore is `POST /api/import?mode=replace`** (and Settings → Restore). It **replaces every
-  record** — merge was considered and deferred to [v2](v2-plan.md) §10, because a restore should
-  reproduce a known state and a half-merged stash is harder to reason about than a replaced one.
-  Asking for `mode=replace` by name is the guard, so a stray POST cannot wipe a stash.
+  record**, because a restore should reproduce a known state and a half-replaced stash is harder
+  to reason about than a replaced one. Asking for the mode by name is the guard, so a stray POST
+  cannot wipe a stash.
+- **Merge is `POST /api/import?mode=merge`** (and Settings → Merge an export). It **adds** the
+  export without discarding what is here: the export wins on a conflicting id, links are unioned,
+  and a record this instance deleted stays deleted (`deleted_record`, migration 14 — local state,
+  never exported, cleared by a restore). Tags are matched by **name**, because two instances give
+  the same tag different ids; a pattern's file is **replaced**, because a pattern owns one.
   - Two things are deliberately **not** restored: `account` (never exported) and `audit_log` —
     the log belongs to this instance and should record that an import happened, not be
     overwritten by another box's history.

@@ -3,6 +3,7 @@ import type { Database } from '../database'
 import type { Notion, NotionFilters, NotionInput, NotionKind } from '../../shared/model'
 import { TagsRepository } from './tags'
 import { PhotoRepository } from './photos'
+import { rememberDeletion } from '../tombstones'
 import { RecordNotFoundError } from '../errors'
 
 type Row = Record<string, unknown>
@@ -119,10 +120,12 @@ export class NotionRepository {
     return this.#require(id)
   }
 
-  delete(id: string): void {
+  delete(id: string, nowIso: string): void {
     this.#require(id)
     // No foreign key reaches the shared photo table, so the cascade is a step.
     this.photos.deleteAllFor('notion', id)
+    // A merge must not bring this back (v2-plan §10), so the deletion is remembered.
+    rememberDeletion(this.database, 'notion', id, nowIso)
     this.database.prepare('DELETE FROM notion WHERE id = ?').run(id)
   }
 }

@@ -2,22 +2,34 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from './database'
 import { readZip } from './zip'
 import { RecordValidationError } from './errors'
+import { clearTombstones, deletedIds } from './tombstones'
 
 type Row = Record<string, unknown>
 
 /**
- * Restoring an export.
+ * Restoring an export — in two modes.
  *
- * **Import replaces every record.** Merging was considered and rejected for now:
- * a restore should reproduce a known state, and a half-merged stash is harder to
- * reason about than a replaced one. Asking for it explicitly (`mode=replace`) is
- * the guard, so a stray POST can never wipe a stash.
+ * - **`replace`** (the default, and what the restore button uses): every record
+ *   is replaced. A restore should reproduce a known state, and a half-replaced
+ *   stash is harder to reason about than a replaced one. Asking for it
+ *   explicitly (`mode=replace`) is the guard, so a stray POST can never wipe a
+ *   stash.
+ * - **`merge`**: the export is **added** to what is here, without discarding
+ *   anything. The rules, applied consistently:
+ *   - a record with the same id is **updated by the export** — the export is the
+ *     thing being brought in, so it wins;
+ *   - links are **unioned**: a record's tags are the union of both, not one
+ *     side's;
+ *   - a record this instance **deleted stays deleted** (the `deleted_record`
+ *     table), and its children go with it.
  *
- * Two things are deliberately *not* restored:
+ * Two things are deliberately *not* restored, in either mode:
  * - `account` — never exported in the first place (credentials are not data).
  * - `audit_log` — the log belongs to this instance and should record that an
  *   import happened, not be overwritten by the history of another box.
  */
+
+export type ImportMode = 'replace' | 'merge'
 
 /** Children before parents, so no delete cascades into a row we still need. */
 const DELETE_ORDER = [
@@ -58,13 +70,38 @@ const INSERT_ORDER = [
   'tag_link',
 ] as const
 
+/** Which kind of record a table holds — the tombstone's vocabulary. */
+const TOMBSTONE_TYPES: Record<string, string> = {
+  fabric: 'fabric',
+  pattern: 'pattern',
+  notion: 'notion',
+  thread: 'thread',
+  tool: 'tool',
+  project: 'project',
+}
+
+/** Tables whose rows are links rather than records: the union rule applies. */
+const LINK_TABLES = new Set(['tag_link', 'project_cut', 'project_thread', 'project_notion'])
+
 export interface ImportResult {
   tables: Record<string, number>
   photoCount: number
   patternFileCount: number
+  mode: ImportMode
+  /** Merge only: rows the export brought in that were not here. */
+  added: number
+  /** Merge only: rows the export replaced. */
+  updated: number
+  /** Merge only: records left as this instance had deleted them. */
+  skipped: number
 }
 
-export function importExport(database: Database, zip: Buffer): ImportResult {
+interface ForeignKey {
+  column: string
+  parentTable: string
+}
+
+export function importExport(database: Database, zip: Buffer, mode: ImportMode = 'replace'): ImportResult {
   let entries: Map<string, Buffer>
   try {
     entries = readZip(zip)
@@ -91,29 +128,184 @@ export function importExport(database: Database, zip: Buffer): ImportResult {
 
   // Columns come from the schema, never from the file, so a hand-edited export
   // can add values but cannot invent an identifier.
-  const columnsOf = (table: string): string[] =>
-    (database.prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((row) => String(row.name))
+  const columnCache = new Map<string, string[]>()
+  const columnsOf = (table: string): string[] => {
+    const cached = columnCache.get(table)
+    if (cached) return cached
+    const columns = (database.prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((row) => String(row.name))
+    columnCache.set(table, columns)
+    return columns
+  }
 
-  const insert = (table: string, row: Row): void => {
-    const columns = columnsOf(table).filter((column) => column in row)
-    if (columns.length === 0) return
+  const foreignKeyCache = new Map<string, ForeignKey[]>()
+  const foreignKeysOf = (table: string): ForeignKey[] => {
+    const cached = foreignKeyCache.get(table)
+    if (cached) return cached
+    const keys = (database.prepare(`PRAGMA foreign_key_list(${table})`).all() as Row[]).map((row) => ({
+      column: String(row.from),
+      parentTable: String(row.table),
+    }))
+    foreignKeyCache.set(table, keys)
+    return keys
+  }
+
+  /** The statement for a table, per mode: plain insert, upsert, or union. */
+  const statementFor = (table: string, columns: string[]): string => {
     const placeholders = columns.map(() => '?').join(', ')
-    const values = columns.map((column) => (row[column] ?? null) as string | number | bigint | Uint8Array | null)
-    database.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`).run(...values)
+    const insert = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`
+    if (mode === 'merge' && LINK_TABLES.has(table)) {
+      // A link is either there or it is not: both sides keep theirs.
+      return `${insert} ON CONFLICT DO NOTHING`
+    }
+    if (mode === 'merge' && columns.includes('id')) {
+      // The export wins on a conflicting record.
+      const updatable = columns.filter((column) => column !== 'id')
+      const assignments = updatable.map((column) => `${column} = excluded.${column}`).join(', ')
+      return assignments === '' ? `${insert} ON CONFLICT(id) DO NOTHING` : `${insert} ON CONFLICT(id) DO UPDATE SET ${assignments}`
+    }
+    return insert
   }
 
   const counts: Record<string, number> = {}
   let photoCount = 0
   let patternFileCount = 0
+  let added = 0
+  let updated = 0
+  let skipped = 0
+
+  /** Records this instance has deleted, and the children that go with them. */
+  const skippedIds = new Map<string, Set<string>>()
+
+  const isSkipped = (table: string, row: Row): boolean => {
+    const keys = foreignKeysOf(table)
+    for (const key of keys) {
+      const value = row[key.column]
+      if (value === null || value === undefined) continue
+      const skippedParents = skippedIds.get(key.parentTable)
+      if (skippedParents?.has(String(value))) return true
+    }
+    return false
+  }
+
+  const recordKey = (table: string, row: Row): string => {
+    const columns = columnsOf(table)
+    const idColumns = columns.filter((column) => column === 'id' || column.endsWith('_id') || column === 'entity_id')
+    return idColumns.map((column) => String(row[column] ?? '')).join(':')
+  }
+
+  /** Insert a row, and say whether it was new or a replacement. */
+  const insert = (table: string, row: Row): void => {
+    const columns = columnsOf(table).filter((column) => column in row)
+    if (columns.length === 0) return
+    const placeholders = columns.map(() => '?').join(', ')
+    const values = columns.map((column) => (row[column] ?? null) as string | number | bigint | Uint8Array | null)
+    const statement = statementFor(table, columns)
+    if (mode === 'merge' && !LINK_TABLES.has(table) && TOMBSTONE_TYPES[table]) {
+      // Only the *records* are counted for the report: a cut, a view or a
+      // photo is part of a record, not a record of its own.
+      const keyColumn = columns.includes('id') ? 'id' : null
+      const keyValue = keyColumn ? row[keyColumn] : undefined
+      if (keyValue !== undefined) {
+        const existing = database.prepare(`SELECT 1 AS present FROM ${table} WHERE ${keyColumn} = ?`).get(String(keyValue))
+        if (existing) updated += 1
+        else added += 1
+      }
+    }
+    database.prepare(statement).run(...values)
+  }
+
+  /**
+   * Tags are unique by **name**, and two instances give the same tag different
+   * ids — so the export's tag ids have to be mapped onto the local ones before
+   * its links can be written. The export's tags are added; a tag that is already
+   * here keeps its local id, and the export's links are repointed at it.
+   */
+  const localTagIdByExportId = new Map<string, string>()
+
+  const mergeTags = (): void => {
+    const tagRows = Array.isArray(tables.tag) ? tables.tag! : []
+    for (const row of tagRows) {
+      const exportId = String(row.id ?? '')
+      const name = String(row.name ?? '')
+      if (exportId === '' || name === '') continue
+      const existing = database
+        .prepare('SELECT id, name FROM tag WHERE name = ? COLLATE NOCASE')
+        .get(name) as Row | undefined
+      if (existing) {
+        localTagIdByExportId.set(exportId, String(existing.id))
+        continue
+      }
+      const newId = randomUUID()
+      database
+        .prepare('INSERT INTO tag (id, name, created_at) VALUES (?, ?, ?)')
+        .run(newId, name, (row.created_at as string) ?? new Date().toISOString())
+      localTagIdByExportId.set(exportId, newId)
+    }
+  }
+
+  /**
+   * A pattern owns one file, so the export's file **replaces** the local one
+   * rather than sitting beside it — the export wins, and the pattern still has
+   * exactly one.
+   */
+  const mergePatternFiles = (): void => {
+    const fileRows = Array.isArray(tables.pattern_file) ? tables.pattern_file! : []
+    for (const row of fileRows) {
+      const patternId = String(row.pattern_id ?? '')
+      if (patternId === '') continue
+      database.prepare('DELETE FROM pattern_file WHERE pattern_id = ?').run(patternId)
+    }
+  }
 
   database.exec('BEGIN')
   try {
-    for (const table of DELETE_ORDER) database.prepare(`DELETE FROM ${table}`).run()
+    if (mode === 'replace') {
+      for (const table of DELETE_ORDER) database.prepare(`DELETE FROM ${table}`).run()
+      // A restore reproduces a known state; the tombstones are not part of it.
+      clearTombstones(database)
+    } else {
+      // A merge may not bring back what was deleted here, nor anything hanging
+      // off it.
+      for (const [table, entityType] of Object.entries(TOMBSTONE_TYPES)) {
+        const ids = deletedIds(database, entityType)
+        if (ids.size > 0) skippedIds.set(table, ids)
+      }
+      mergeTags()
+      mergePatternFiles()
+    }
 
     for (const table of INSERT_ORDER) {
       const rows = Array.isArray(tables[table]) ? tables[table]! : []
-      for (const row of rows) insert(table, row)
-      counts[table] = rows.length
+      let written = 0
+      for (const row of rows) {
+        if (mode === 'merge') {
+          // A tombstoned record, and anything that hangs off it, stays deleted.
+          const tombstoned = skippedIds.get(table)
+          const id = table === 'tag_link' ? undefined : row.id
+          if (tombstoned && id !== undefined && tombstoned.has(String(id))) {
+            skipped += 1
+            continue
+          }
+          if (isSkipped(table, row)) {
+            skipped += 1
+            continue
+          }
+        }
+        // The tags were merged by name; their links point at the local ids.
+        if (mode === 'merge' && table === 'tag') {
+          written += 1
+          continue
+        }
+        if (mode === 'merge' && table === 'tag_link') {
+          const mapped = localTagIdByExportId.get(String(row.tag_id))
+          if (mapped) insert(table, { ...row, tag_id: mapped })
+          written += 1
+          continue
+        }
+        insert(table, row)
+        written += 1
+      }
+      counts[table] = written
     }
 
     // An export from before the cuts migration has no `fabric_cut` table: the
@@ -200,5 +392,5 @@ export function importExport(database: Database, zip: Buffer): ImportResult {
     throw new RecordValidationError(`That export could not be restored: ${error instanceof Error ? error.message : 'unknown error'}`)
   }
 
-  return { tables: counts, photoCount, patternFileCount }
+  return { tables: counts, photoCount, patternFileCount, mode, added, updated, skipped }
 }

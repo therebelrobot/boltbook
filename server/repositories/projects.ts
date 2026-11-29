@@ -16,6 +16,7 @@ import type {
   ShoppingListItem,
   ThreadAllocation,
 } from '../../shared/model'
+import { rememberDeletion } from '../tombstones'
 import { RecordNotFoundError, RecordValidationError } from '../errors'
 
 type Row = Record<string, unknown>
@@ -183,10 +184,12 @@ export class ProjectRepository {
     return this.#require(id)
   }
 
-  delete(id: string): void {
+  delete(id: string, nowIso: string): void {
     this.#require(id)
     // No foreign key reaches the shared photo table, so the cascade is a step.
     this.photos.deleteAllFor('project', id)
+    // A merge must not bring this back (v2-plan §10), so the deletion is remembered.
+    rememberDeletion(this.database, 'project', id, nowIso)
     this.database.prepare('DELETE FROM project WHERE id = ?').run(id)
   }
 

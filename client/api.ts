@@ -114,14 +114,23 @@ export const getLocations = () => api<LocationSummary[]>('/api/locations')
 
 export interface RestoreResult {
   ok: true
+  mode: 'replace' | 'merge'
   photos: number
   patternFiles: number
   imported: Record<string, number>
+  /** Merge only: records the export brought in, and records it replaced. */
+  added: number
+  updated: number
+  /** Merge only: records left as this instance had deleted them. */
+  skipped: number
 }
 
-/** Restore an export. Raw bytes, and the mode that says "replace everything". */
-export async function restoreExport(file: File): Promise<RestoreResult> {
-  const response = await fetch('/api/import?mode=replace', {
+/**
+ * Restore an export, or merge one in. Raw bytes, and the mode that says which:
+ * `replace` reproduces a known state, `merge` adds without discarding.
+ */
+export async function restoreExport(file: File, mode: 'replace' | 'merge' = 'replace'): Promise<RestoreResult> {
+  const response = await fetch(`/api/import?mode=${mode}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'x-boltbook-request': '1', 'content-type': 'application/zip' },

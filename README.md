@@ -160,6 +160,9 @@ then claim the instance again with the setup token.
 - **Settings → Restore**, or `POST /api/import?mode=replace`, puts an export back. It replaces
   every record — tags, views, photos and pattern PDFs included — so take an export first if you
   are unsure. Your account and this instance's audit log are left alone.
+- **Settings → Merge an export**, or `POST /api/import?mode=merge`, adds an export *without*
+  discarding what is here: the export wins on a record with the same id, tags are unioned, and a
+  record you deleted here stays deleted. The merge says what it did.
 - `npm run backup -- ./backups` settles the write-ahead log and copies `boltbook.db`. The copy is
   plaintext by design, so any SQLite tool can read it.
 

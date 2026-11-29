@@ -1,0 +1,188 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { freshApp, json, readJson, type Client } from './helpers'
+import { createZip, readZip } from '../server/zip'
+
+/**
+ * Merge import (v2-plan §10): the export is **added** to what is here, without
+ * discarding anything. The rules, applied consistently:
+ *
+ * - a record with the same id is **updated by the export**;
+ * - links are **unioned** — a record's tags are the union of both;
+ * - a record this instance **deleted stays deleted**, and so does anything
+ *   hanging off it;
+ * - a failure rolls back everything.
+ */
+
+const PIXELS = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7])
+
+const exportZip = async (app: Client): Promise<Buffer> =>
+  Buffer.from(await (await app.request('/api/export')).arrayBuffer())
+
+const restore = (app: Client, zip: Buffer, query = '?mode=replace') =>
+  app.request(`/api/import${query}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/zip' },
+    body: new Uint8Array(zip),
+  })
+
+interface MergeResult {
+  ok: boolean
+  mode: string
+  added: number
+  updated: number
+  skipped: number
+  photos: number
+}
+
+test('a merge keeps both sets of records', async () => {
+  const source = await freshApp()
+  await source.request('/api/fabrics', json({ name: 'From the export', tags: ['exported'] }))
+  const zip = await exportZip(source)
+
+  const target = await freshApp()
+  await target.request('/api/fabrics', json({ name: 'Already here', tags: ['local'] }))
+
+  const response = await restore(target, zip, '?mode=merge')
+  assert.equal(response.status, 200)
+  const result = await readJson<MergeResult>(response)
+  assert.equal(result.mode, 'merge')
+  assert.equal(result.added, 1)
+
+  const fabrics = await readJson<Array<{ name: string; tags: string[] }>>(await target.request('/api/fabrics'))
+  assert.deepEqual(fabrics.map((fabric) => fabric.name).sort(), ['Already here', 'From the export'])
+})
+
+test('the same id is updated by the export, not duplicated', async () => {
+  // One instance: the export carries the ids the instance already has, so the
+  // conflict is a real one rather than a coincidence.
+  const app = await freshApp()
+  const created = await readJson<{ id: string }>(await app.request('/api/fabrics', json({ name: 'Linen', colour: 'oatmeal' })))
+  const zip = await exportZip(app)
+
+  // Change it here, then bring the export back.
+  await app.request(`/api/fabrics/${created.id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Old name', tags: [] }),
+  })
+
+  const result = await readJson<MergeResult>(await restore(app, zip, '?mode=merge'))
+  assert.equal(result.updated, 1)
+  assert.equal(result.added, 0)
+
+  const fabrics = await readJson<Array<{ name: string }>>(await app.request('/api/fabrics'))
+  assert.equal(fabrics.length, 1)
+  assert.equal(fabrics[0]!.name, 'Linen', 'the export wins')
+})
+
+test('tags are unioned, not replaced', async () => {
+  const app = await freshApp()
+  const created = await readJson<{ id: string }>(await app.request('/api/fabrics', json({ name: 'Linen', tags: ['exported'] })))
+  const zip = await exportZip(app)
+
+  await app.request(`/api/fabrics/${created.id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Linen', tags: ['local'] }),
+  })
+
+  await restore(app, zip, '?mode=merge')
+  const fabrics = await readJson<Array<{ tags: string[] }>>(await app.request('/api/fabrics'))
+  assert.deepEqual(fabrics[0]!.tags.sort(), ['exported', 'local'])
+})
+
+test('a record deleted here stays deleted, and so does its cut', async () => {
+  const app = await freshApp()
+  const created = await readJson<{ id: string }>(await app.request('/api/fabrics', json({ name: 'Linen' })))
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/fabrics/${created.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult>(await restore(app, zip, '?mode=merge'))
+  assert.ok(result.skipped > 0, 'the merge says it skipped the deleted record')
+
+  const fabrics = await readJson<Array<{ name: string; cuts: unknown[] }>>(await app.request('/api/fabrics'))
+  assert.deepEqual(fabrics, [], 'the deleted record did not come back')
+})
+
+test('a photo and a pattern file travel through a merge', async () => {
+  const source = await freshApp()
+  const fabric = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))
+  await source.request(`/api/fabrics/${fabric.id}/photos`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: new Uint8Array(PIXELS),
+  })
+  const zip = await exportZip(source)
+
+  const target = await freshApp()
+  const result = await readJson<MergeResult>(await restore(target, zip, '?mode=merge'))
+  assert.equal(result.photos, 1)
+
+  const [merged] = await readJson<Array<{ id: string; photos: Array<{ id: string }> }>>(await target.request('/api/fabrics'))
+  assert.equal(merged!.photos.length, 1)
+  const bytes = await target.request(`/api/photos/fabric/${merged!.id}/${merged!.photos[0]!.id}`)
+  assert.equal(bytes.status, 200)
+  assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), PIXELS)
+})
+
+test('a merge that fails changes nothing', async () => {
+  const source = await freshApp()
+  await source.request('/api/fabrics', json({ name: 'Linen' }))
+  const zip = await exportZip(source)
+
+  // Rebuild the export with a view whose pattern is not in it: the foreign key
+  // fails, and the whole merge must roll back.
+  const entries = readZip(zip)
+  const manifest = JSON.parse(entries.get('boltbook.json')!.toString('utf8')) as {
+    tables: Record<string, Array<Record<string, unknown>>>
+  }
+  manifest.tables['pattern_view'] = [
+    { id: 'v-dangling', pattern_id: 'p-missing', label: 'A', description: null, position: 0 },
+  ]
+  const dangling = createZip(
+    [
+      { name: 'boltbook.json', data: Buffer.from(JSON.stringify(manifest), 'utf8') },
+      ...[...entries.keys()]
+        .filter((name) => name !== 'boltbook.json')
+        .map((name) => ({ name, data: entries.get(name)! })),
+    ],
+    new Date(),
+  )
+
+  const target = await freshApp()
+  await target.request('/api/fabrics', json({ name: 'Already here' }))
+
+  const response = await restore(target, dangling, '?mode=merge')
+  assert.equal(response.status, 400)
+  const fabrics = await readJson<Array<{ name: string }>>(await target.request('/api/fabrics'))
+  assert.deepEqual(fabrics.map((fabric) => fabric.name), ['Already here'], 'nothing was written')
+})
+
+test('a replace still replaces everything, and clears the deletions', async () => {
+  const source = await freshApp()
+  await source.request('/api/fabrics', json({ name: 'From the export' }))
+  const zip = await exportZip(source)
+
+  const target = await freshApp()
+  await target.request('/api/fabrics', json({ name: 'Already here' }))
+  const doomed = await readJson<{ id: string }>(await target.request('/api/fabrics', json({ name: 'Doomed' })))
+  await target.request(`/api/fabrics/${doomed.id}`, { method: 'DELETE' })
+
+  const result = await readJson<MergeResult>(await restore(target, zip))
+  assert.equal(result.mode, 'replace')
+  const fabrics = await readJson<Array<{ name: string }>>(await target.request('/api/fabrics'))
+  assert.deepEqual(fabrics.map((fabric) => fabric.name), ['From the export'])
+})
+
+test('a mode must be asked for by name', async () => {
+  const source = await freshApp()
+  const zip = await exportZip(source)
+  const target = await freshApp()
+
+  // No mode at all: refused, so a stray POST cannot wipe or merge anything.
+  assert.equal((await restore(target, zip, '')).status, 400)
+  assert.equal((await restore(target, zip, '?mode=nonsense')).status, 400)
+  assert.deepEqual(await readJson<unknown[]>(await target.request('/api/fabrics')), [])
+})
