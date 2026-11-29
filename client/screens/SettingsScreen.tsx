@@ -202,6 +202,7 @@ const moneyLabel = (minor: number, currency: string): string => {
 export function SettingsScreen({ onClose, onOpenLabels, onSignedOut }: SettingsScreenProps) {
   const { unit, setUnit } = useUnit()
   const fileRef = useRef<HTMLInputElement>(null)
+  const mergeRef = useRef<HTMLInputElement>(null)
   const [summary, setSummary] = useState<Status | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [secret, setSecret] = useState<string | null>(null)
@@ -265,19 +266,37 @@ export function SettingsScreen({ onClose, onOpenLabels, onSignedOut }: SettingsS
     onSignedOut()
   }
 
-  const restore = async (file: File | null): Promise<void> => {
+  const restore = async (file: File | null, mode: 'replace' | 'merge'): Promise<void> => {
     if (!file) return
-    if (!window.confirm('Replace every record in this instance with the contents of that export?')) return
+    if (mode === 'replace') {
+      if (!window.confirm('Replace every record in this instance with the contents of that export?')) return
+    } else {
+      if (
+        !window.confirm(
+          'Add what that export has, without discarding what is here? Records with the same id are updated by the export, tags are unioned, and anything you deleted here stays deleted.',
+        )
+      ) {
+        return
+      }
+    }
     setError(null)
     try {
-      const result = await restoreExport(file)
+      const result = await restoreExport(file, mode)
       const fabrics = result.imported.fabric ?? 0
       const patterns = result.imported.pattern ?? 0
-      setNote(
-        `Restored ${fabrics} fabric${fabrics === 1 ? '' : 's'}, ${patterns} pattern${patterns === 1 ? '' : 's'}, ` +
-          `${result.photos} photo${result.photos === 1 ? '' : 's'} and ` +
-          `${result.patternFiles} pattern PDF${result.patternFiles === 1 ? '' : 's'}.`,
-      )
+      if (mode === 'merge') {
+        setNote(
+          `Merged: ${result.added} record${result.added === 1 ? '' : 's'} added, ${result.updated} updated` +
+            (result.skipped > 0 ? `, ${result.skipped} left as you had deleted them` : '') +
+            `, ${result.photos} photo${result.photos === 1 ? '' : 's'} and ${result.patternFiles} pattern PDF${result.patternFiles === 1 ? '' : 's'} carried over.`,
+        )
+      } else {
+        setNote(
+          `Restored ${fabrics} fabric${fabrics === 1 ? '' : 's'}, ${patterns} pattern${patterns === 1 ? '' : 's'}, ` +
+            `${result.photos} photo${result.photos === 1 ? '' : 's'} and ` +
+            `${result.patternFiles} pattern PDF${result.patternFiles === 1 ? '' : 's'}.`,
+        )
+      }
       await refresh()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not restore that export.')
@@ -419,11 +438,32 @@ export function SettingsScreen({ onClose, onOpenLabels, onSignedOut }: SettingsS
         onChange={(event) => {
           const file = event.target.files?.[0] ?? null
           event.target.value = ''
-          void restore(file)
+          void restore(file, 'replace')
         }}
       />
       <button type="button" className="button danger" onClick={() => fileRef.current?.click()}>
         Restore from an export…
+      </button>
+
+      <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Merge an export</h3>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Adds what an export has, without discarding what is here. A record with the same id is{' '}
+        <b>updated by the export</b>; tags are <b>unioned</b>, so neither side loses one; and a record
+        you deleted here <b>stays deleted</b>.
+      </p>
+      <input
+        ref={mergeRef}
+        type="file"
+        accept=".zip,application/zip"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0] ?? null
+          event.target.value = ''
+          void restore(file, 'merge')
+        }}
+      />
+      <button type="button" className="button" onClick={() => mergeRef.current?.click()}>
+        Merge an export…
       </button>
 
       <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Recent activity</h3>

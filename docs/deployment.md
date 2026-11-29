@@ -203,9 +203,15 @@ records themselves, and note that anyone with the file reads the whole stash.
 There is also a portable export — **Settings → Export** or `GET /api/export` — which is a zip of
 `boltbook.json` plus the photo and pattern-file entries, with credentials excluded. Restoring it
 (**Settings → Restore**, or `POST /api/import?mode=replace`) **replaces every record** on the
-instance — tags, views, photos and pattern PDFs included; it does not merge, and it never touches
-the account or this instance's own audit log. If you want to be careful, take an export of the
-current state first — it is one click.
+instance — tags, views, photos and pattern PDFs included — and never touches the account or this
+instance's own audit log. If you want to be careful, take an export of the current state first — it
+is one click.
+
+**Settings → Merge an export** (`POST /api/import?mode=merge`) is the other half: it *adds* an
+export without discarding what is here. The export wins on a record with the same id, tags are
+unioned, and a record you deleted here stays deleted. Two boxes never share ids, so merging two
+stashes brings both sets of records rather than one set of updates — which is the point, and also
+why the merge tells you what it added.
 
 ## Upgrading
 

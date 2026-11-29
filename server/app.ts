@@ -426,20 +426,31 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.body(new Uint8Array(zip))
   })
 
-  // Import — restore an export. Replaces every record, so it must be asked for.
+  // Import — restore an export, or merge one into what is here.
+  //
+  // `mode=replace` (the default, and what the restore button uses) reproduces a
+  // known state: every record is replaced. `mode=merge` adds the export without
+  // discarding anything, and says what it did (v2-plan §10).
   app.post('/api/import', async (context) => {
-    if (context.req.query('mode') !== 'replace') {
-      throw new RecordValidationError('A restore replaces every record, so it must be asked for: POST with ?mode=replace.')
+    const mode = context.req.query('mode')
+    // The mode is asked for by name: a stray POST must never be able to replace
+    // a stash, and it must never be able to merge one either.
+    if (mode !== 'replace' && mode !== 'merge') {
+      throw new RecordValidationError('Say what to do with the export: POST with ?mode=replace or ?mode=merge.')
     }
     const zip = Buffer.from(await context.req.arrayBuffer())
     if (zip.byteLength === 0) throw new RecordValidationError('The upload was empty.')
-    const result = importExport(database, zip)
-    audit(context, 'imported')
+    const result = importExport(database, zip, mode)
+    audit(context, mode === 'merge' ? 'merged' : 'imported')
     return context.json({
       ok: true,
+      mode: result.mode,
       imported: result.tables,
       photos: result.photoCount,
       patternFiles: result.patternFileCount,
+      added: result.added,
+      updated: result.updated,
+      skipped: result.skipped,
     })
   })
 
@@ -588,7 +599,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/fabrics/:fabricId', (context) => {
-    fabrics.delete(context.req.param('fabricId'))
+    fabrics.delete(context.req.param('fabricId'), nowIso())
     return context.json({ ok: true })
   })
 
@@ -705,7 +716,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/patterns/:patternId', (context) => {
-    patterns.delete(context.req.param('patternId'))
+    patterns.delete(context.req.param('patternId'), nowIso())
     return context.json({ ok: true })
   })
 
@@ -850,7 +861,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/notions/:notionId', (context) => {
-    notions.delete(context.req.param('notionId'))
+    notions.delete(context.req.param('notionId'), nowIso())
     return context.json({ ok: true })
   })
 
@@ -889,7 +900,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/threads/:threadId', (context) => {
-    threads.delete(context.req.param('threadId'))
+    threads.delete(context.req.param('threadId'), nowIso())
     return context.json({ ok: true })
   })
 
@@ -928,7 +939,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/tools/:toolId', (context) => {
-    tools.delete(context.req.param('toolId'))
+    tools.delete(context.req.param('toolId'), nowIso())
     return context.json({ ok: true })
   })
 
@@ -964,7 +975,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/projects/:projectId', (context) => {
-    projects.delete(context.req.param('projectId'))
+    projects.delete(context.req.param('projectId'), nowIso())
     return context.json({ ok: true })
   })
 

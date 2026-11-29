@@ -30,6 +30,9 @@ import { DatabaseSync } from 'node:sqlite'
  *     `washed_on`. No backfill: an existing cut has no wash record, and
  *     inventing one would be a measurement nobody took. `length_mm` stays the
  *     remaining length and is post-wash by definition.
+ * 14 — `deleted_record`: what this instance has deleted, so a merge cannot
+ *     bring a record back. Local state, never exported; a full restore clears
+ *     it (v2-plan §10).
  * 16 — white balance on a photo: three channel gains, applied at render. The
  *     bytes are never rewritten, so the original stays the evidence and undo is
  *     free (v2-plan §21).
@@ -526,6 +529,16 @@ export const MIGRATIONS: string[] = [
    `ALTER TABLE photo ADD COLUMN wb_red REAL NOT NULL DEFAULT 1;
     ALTER TABLE photo ADD COLUMN wb_green REAL NOT NULL DEFAULT 1;
     ALTER TABLE photo ADD COLUMN wb_blue REAL NOT NULL DEFAULT 1;`,
+
+   // What this instance has deleted. A merge adds what an export has without
+   // discarding what is here, but a record you deleted stays deleted — and
+   // nothing in the export says so, so the instance has to remember (v2-plan §10).
+   `CREATE TABLE deleted_record (
+      entity_type TEXT NOT NULL,
+      id          TEXT NOT NULL,
+      deleted_at  TEXT NOT NULL,
+      PRIMARY KEY (entity_type, id)
+    );`,
 ]
 
 export type Database = DatabaseSync
