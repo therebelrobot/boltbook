@@ -53,17 +53,26 @@ fabric on the shelf and the patterns in the box, and answers the question a proj
   Letter at 100% with overlap, registration marks and a 50 mm scale check.
 - **Scan an envelope** — photograph a pattern envelope; a **local WASM OCR model** reads it in the
   browser. Brand, number, name, size range, format, category and view letters are prefilled for
-  review, with the raw text and a confidence. Nothing is uploaded, and nothing is saved until you
-  press Save.
+  review, with the raw text and a confidence. The **reading** runs on your device and nothing leaves
+  it; the photo itself is kept as the pattern's cover on your own instance, and nothing is saved
+  until you press Save.
+- **Pattern capture** — a pattern starts from a **photo, a PDF or a URL**, and the artifact is kept:
+  the photo becomes the cover, the PDF the owned file. A pasted URL is read on your instance behind a
+  guard that refuses anything inside your own network.
 - **Storage labels** — a printable sheet of QR labels, one per location. Scanning one opens a
   location screen listing every fabric, thread, notion and tool in that bin.
 - **Tags** — one vocabulary shared by every record, filterable, and searchable.
 - **Thread** and **tools** as first-class records — thread with brand, colour code, fibre, spools
   and metres left; tools with a category and a needs-attention flag.
-- **Notions** — the counted things: buttons, zippers, elastic, trims and pre-cut packs.
+- **Notions** — the counted things: buttons, zippers, elastic, trims and pre-cut packs. Lining,
+  interfacing and the rest are **fabric with a role**, not notions, so they keep a length and the
+  yardage meter.
+- **Cuts** — a fabric is the cloth; the pieces you cut from it are **cuts**, each with its own
+  remaining length, price and pre/post-wash measurement. A 3 m bolt and a 2 m remnant of the same
+  linen are one record with two cuts, and a project names the cut it took.
 - **Projects** — allocate fabric, thread and notions to a pattern view, and the **shortfall**
   readout names what is short (remaining minus what other live projects reserve) and what is too
-  narrow, before you cut.
+  narrow, before you cut. The **shopping list** turns that into something you can act on.
 - **Search** across fabric, patterns, thread, tools, notions and projects, ranked — with a second
   pass over the tags. Projects come last on purpose: they are what you did, not what you have.
 
@@ -159,10 +168,11 @@ then claim the instance again with the setup token.
 **v1 complete — M1–M7. v2a and v2b built — pattern PDFs, storage labels, tiled printing and local
 envelope OCR.** The backend, the client, and shipping are all real:
 
-- **Server** — fabrics (with photos), patterns with views, requirements and an owned PDF, notions,
-  thread and tools, tags, projects with allocation and the shortfall rule, FTS5 search across the
-  four indexed entities (plus a pass over the tags), distinct storage locations for the label
-  sheet, single-user auth in the house model, an audit log, and a one-zip export.
+- **Server** — fabrics (with photos and **cuts**, the pieces a cloth is cut into), patterns with
+  views, requirements and an owned PDF, notions, thread and tools, tags, projects with allocation
+  and the shortfall rule, FTS5 search across the six indexed entities (plus a pass over the tags),
+  distinct storage locations for the label sheet, single-user auth in the house model, an audit log,
+  and a one-zip export.
 - **Client** — React + Vite, mobile-first: bottom navigation, camera-first fabric capture with
   client-side downscale and EXIF stripping, drag-to-dismiss sheets, delete with undo, the yardage
   meter, tags, the pattern views/requirements editor, a per-device metric/imperial choice, the
@@ -178,14 +188,19 @@ envelope OCR.** The backend, the client, and shipping are all real:
   stage now copies `scripts/`, runs the pdf.js and Tesseract asset copy, and asserts the
   worker/WASM/model files are in `dist/`.
 
-174 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
+321 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
 
-**Not yet:** the rest of v2 — shopping list, tag hygiene, photos on every record, costing, imports
-(Threadloop/Stash Hub and merge), the remote-access recipe, the items added 2026-11-15 (a
-read-only detail screen, crop/rotate, cuts with their own price and wash lengths, colour swatches,
-white balance across a fabric's photos, URL import, and an optional off-by-default assisted-import
-path), and the items added 2026-11-16 — a **role** on fabric (lining, interfacing), a photo on
-every record, and search across notions and projects. See [`docs/v2-plan.md`](docs/v2-plan.md).
+**Built since:** a shopping list from a project's shortfall, tag hygiene (rename, merge, delete
+unused), photos on every record, costing (per currency), read-only detail screens, crop and rotate,
+**cuts** — one cloth, several pieces, each with its own price and pre/post-wash lengths — colour
+swatches with a photo reader, white balance across a fabric's photos, a **role** on fabric (lining,
+interfacing), search across notions and projects, and **pattern capture** — a pattern starts from a
+photo, a PDF or a URL, and the artifact is kept. See [`docs/v2-plan.md`](docs/v2-plan.md).
+
+**Not yet:** importing from a Threadloop or Stash Hub export, merge import, an optional
+off-by-default assisted-import path, and **sync** — a stated non-goal for v2, with the reason
+written down in [`docs/deployment.md`](docs/deployment.md). The remote-access recipe is
+[documented](docs/deployment.md#reaching-it-from-elsewhere--a-private-network).
 
 ## Docs
 

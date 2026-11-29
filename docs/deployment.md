@@ -63,6 +63,123 @@ the public internet. Two caveats when you add one:
 - A monitoring check needs either a bypass or a **service token**, or your uptime dashboard starts
   reporting the login page as up.
 
+## Reaching it from elsewhere — a private network
+
+The host is a box in a cupboard; you want the stash on your phone while you are out. The instinct is to
+put it on the public internet behind a domain name, and that works — but it puts a login form on the
+public internet too, and boltbook's sign-in is one passphrase for your whole stash.
+
+The quieter answer is a **private network**: the host and your devices join an encrypted overlay, and
+the only address anyone outside needs is one your devices already hold. Nothing is forwarded, no
+DNS record points at you, and the box keeps its private address.
+
+Two ways to build one; the second is a variant of the first.
+
+### The mesh
+
+A **mesh** is a WireGuard-based overlay: every device that joins gets a stable private address, and
+the members can reach each other directly. This is the recipe to follow.
+
+1. **Join the host to the mesh.** Install your mesh's client on the host and sign it in to the same
+   account as your phone. The host now has a private address of its own; note it — your mesh calls
+   it something like `100.64.0.10` or `boltbook` in the mesh's DNS.
+
+2. **Give it a name.** Your mesh's DNS can carry a name for the host; call it
+   `boltbook.example.com`. It resolves **inside the mesh only** — from outside, it does not exist,
+   which is the point.
+
+3. **Keep the app bound to the host.** The container publishes to the host's own interfaces; by
+   default that is loopback only (`compose.yaml` binds `127.0.0.1:8080`), which is what you want. If
+   your proxy runs on another host on the mesh, bind the mesh address instead:
+
+   ```yaml
+   # compose.override.yaml
+   services:
+     boltbook:
+       ports:
+         - '100.64.0.10:8080:8080'   # the host's mesh address, not its public one
+   ```
+
+   Nothing here needs to listen on the public interface.
+
+4. **Let the proxy terminate TLS as usual.** The proxy's certificate must cover the mesh name —
+   either a real certificate for `boltbook.example.com` (a public CA will not issue for a name that
+   only exists in your mesh) or a private CA whose root you install on the devices that will use it.
+   With a private CA, install the root on the phone; otherwise every request is a browser warning.
+
+   ```caddy
+   # Caddyfile
+   boltbook.example.com {
+       # A private CA, if the name only exists inside the mesh:
+       tls /etc/mesh/boltbook.crt /etc/mesh/boltbook.key
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+5. **Set the two settings that must match the URL you actually type:**
+
+   ```sh
+   # compose.override.yaml
+   environment:
+     BOLTBOOK_PUBLIC_ORIGIN: 'https://boltbook.example.com'
+     BOLTBOOK_COOKIE_SECURE: 'true'
+     BOLTBOOK_TRUST_PROXY: 'true'
+   ```
+
+   `BOLTBOOK_PUBLIC_ORIGIN` is compared **exactly** against the `Origin` header of every
+   state-changing request. Write the mesh name there, the same string you type in the browser — a
+   mismatch is the one thing that makes saving fail while reading works.
+
+6. **Close the public interface.** If the proxy currently listens on the host's public address, bind
+   it to the mesh address (or to `127.0.0.1` plus the mesh interface). There is no port forwarding
+   and no public DNS to undo afterwards.
+
+7. **Test it from the phone, on mobile data.** Open `https://boltbook.example.com`, sign in, and add
+   a record — the add is what exercises the `Origin` check, so it is the thing to try, not just the
+   list. The camera capture works the same way over the private network.
+
+8. **Keep backing up.** The mesh changes how you reach the box, not what a backup is: see
+   [Backing up](#backing-up) below.
+
+The recipe does not weaken anything. boltbook's own sign-in stays (passphrase, optional
+authenticator app), the passphrase still protects the whole stash, and an edge access layer in front
+of the proxy stays in front of the proxy. `BOLTBOOK_COOKIE_SECURE` stays `true`, and
+`BOLTBOOK_PUBLIC_ORIGIN` is set rather than left unset.
+
+### The VPN variant
+
+If you already run a VPN — on the router, or a small server of your own — the recipe is the same
+with the VPN's address range in place of the mesh's:
+
+1. Add the host and the phone as peers, and give the host a fixed address in the VPN's range.
+2. Point the proxy's certificate and `BOLTBOOK_PUBLIC_ORIGIN` at that name, exactly as above.
+3. Leave the public interface closed.
+
+The only difference in practice is who runs the overlay: a mesh service does the peer discovery for
+you, a VPN does not.
+
+### Sync is not in v2 — and why
+
+**boltbook does not sync between instances, and will not in v2.** That is a decision, not a gap, so
+it is written down here rather than discovered later:
+
+- The stash is **one file** (`boltbook.db`), and a multi-writer sync means conflict resolution on
+  records that carry photos, prices, yardage and patterns. Two people cutting the last of the linen
+  at the same moment is the hard case, and there is no good answer to it that is not "the person who
+  synced last wins" — which loses cloth.
+- A sync that merges two stashes *quietly* is worse than no sync. The honest operations are the ones
+  that say what they did: a restore replaces, and says so.
+
+What to do instead, today:
+
+- **One instance, reachable from wherever you are.** This page is that answer.
+- **A copy on the laptop** is an export (**Settings → Export**), which is a zip of the records and
+  the files. It is a snapshot, not a live second copy, and restoring it **replaces** the other
+  instance's records.
+- **Two instances that both stay live** is not supported. If that is what you need, say so — it is
+  a design question (merge on import is [#6](https://github.com/therebelrobot/boltbook/issues/6), and
+  a real sync is larger than that), not a setting.
+
 ## Backing up
 
 The database is the whole application state, and it is **plaintext** by design

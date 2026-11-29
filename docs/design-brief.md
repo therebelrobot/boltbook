@@ -298,9 +298,10 @@ decision.
 
 - **Camera-first, like fabric.** "Scan an envelope" opens the camera from the tap. The normal "Add
   pattern" form stays; the scan is the optional shortcut, never the only way in.
-- **The photo stays on the device.** Say so where the photo is shown: *"Read on this device. The
-  photo is not uploaded."* The photo is a preview, not a stored pattern photo; it is discarded when
-  the review closes.
+- **The reading stays on the device; the photo becomes the cover.** Say so where the photo is shown:
+  *"Read on this device."* The OCR never leaves the box — but the photo itself is now **kept**, as the
+  pattern's cover, because a pattern starts from its artifact (#28). Say which is which: the reading
+  is local, the photo is stored on your own instance.
 - **Review, never auto-save.** The scan produces suggestions in the ordinary pattern form: brand,
   number, name, size range, format, category. The name heuristic is the weakest field and must be
   editable without fuss. The raw text is one tap away, and a confidence below 65% is a **warning**,

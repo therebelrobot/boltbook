@@ -256,6 +256,18 @@ first item where the answer is genuinely arguable, which is why it is not in v1.
 premise is one box and one person; a sync protocol is a different product, and the honest version
 of it would be a bigger conversation than a feature.
 
+**Built 2026-11-28.** `docs/deployment.md` gains **Reaching it from elsewhere — a private
+network**: the mesh recipe step by step (join the host, name it inside the mesh, keep the app bound
+to the host, TLS with a private CA, the two settings that must match the URL you type, close the
+public interface, test an *add* from the phone rather than a read, keep backing up), the VPN
+variant, and **Sync is not in v2 — and why** in the same section: the stash is one file, a
+multi-writer sync means conflict resolution on records that carry photos, prices and yardage, and a
+sync that merges quietly is worse than none. The recipe weakens nothing — the sign-in stays, the
+passphrase still protects the whole stash, an edge access layer stays in front,
+`BOLTBOOK_COOKIE_SECURE` stays `true`, and `BOLTBOOK_PUBLIC_ORIGIN` is set rather than left unset.
+Every hostname in it reads `boltbook.example.com` or a mesh address, so the repository stays free of
+real hostnames.
+
 ---
 
 ## 12. A fabric you can just read — S
