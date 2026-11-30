@@ -6,8 +6,12 @@ import {
   cropScale,
   fitAspect,
   fullCrop,
+  normalizeDegrees,
   normalizeTurns,
   pointInRotatedFrame,
+  pointInRotatedFrameAt,
+  rotatedFrameSize,
+  rotatedPlacement,
   rotatedSize,
   sourcePlacement,
 } from '../client/crop'
@@ -62,6 +66,45 @@ test('every quarter turn maps the four corners onto the four corners', () => {
 test('a half turn maps each corner to its opposite', () => {
   const placed = pointInRotatedFrame(2, 100, 50, 0, 0)
   assert.deepEqual([Math.round(placed.x), Math.round(placed.y)], [100, 50])
+})
+
+test('angles normalise to (-180, 180]', () => {
+  assert.equal(normalizeDegrees(0), 0)
+  assert.equal(normalizeDegrees(90), 90)
+  assert.equal(normalizeDegrees(180), 180)
+  assert.equal(normalizeDegrees(181), -179)
+  assert.equal(normalizeDegrees(270), -90)
+  assert.equal(normalizeDegrees(-270), 90)
+  assert.equal(normalizeDegrees(360), 0)
+})
+
+test('an arbitrary rotation uses the axis-aligned bounding box', () => {
+  const frame = rotatedFrameSize(100, 50, Math.PI / 4)
+  const expected = (150 * Math.SQRT2) / 2
+  assert.ok(Math.abs(frame.width - expected) < 1e-9)
+  assert.ok(Math.abs(frame.height - expected) < 1e-9)
+
+  // A quarter turn is the familiar swap, even through the general path.
+  assert.deepEqual(rotatedFrameSize(100, 50, Math.PI / 2), { width: 50, height: 100 })
+})
+
+test('the general placement matches the quarter-turn recipe', () => {
+  for (const turns of [0, 1, 2, 3] as const) {
+    const placement = rotatedPlacement((turns * Math.PI) / 2, 100, 50)
+    assert.deepEqual(placement, sourcePlacement(turns, 100, 50))
+  }
+})
+
+test('any rotation maps the four corners onto the frame edges', () => {
+  const rotation = Math.PI / 6
+  const frame = rotatedFrameSize(100, 50, rotation)
+  const mapped = CORNERS(100, 50).map((corner) => pointInRotatedFrameAt(rotation, 100, 50, corner.x, corner.y))
+  const xs = mapped.map((point) => point.x)
+  const ys = mapped.map((point) => point.y)
+  assert.ok(Math.abs(Math.min(...xs) - 0) < 1e-9)
+  assert.ok(Math.abs(Math.max(...xs) - frame.width) < 1e-9)
+  assert.ok(Math.abs(Math.min(...ys) - 0) < 1e-9)
+  assert.ok(Math.abs(Math.max(...ys) - frame.height) < 1e-9)
 })
 
 test('the default crop is the whole turned frame', () => {

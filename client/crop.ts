@@ -1,5 +1,5 @@
 /**
- * Crop and quarter-turn geometry, kept pure so it is tested without a canvas
+ * Crop and rotation geometry, kept pure so it is tested without a canvas
  * (v2-plan §13).
  *
  * The unit is a **rect in the rotated frame**: the crop is what the person drew
@@ -33,9 +33,42 @@ export interface SourcePlacement {
   rotation: number
 }
 
+/**
+ * Canvas trig is close enough to exact at the quarter turns to leave dust
+ * (cos 90° is 6.1e-17, not 0). Cleaning it keeps the quarter-turn frames and
+ * corners exactly the integers the tests and the cache expect.
+ */
+const TRIG_EPSILON = 1e-12
+const clean = (value: number): number => (Math.abs(value) < TRIG_EPSILON ? 0 : value)
+const trig = (rotation: number): { cos: number; sin: number } => ({
+  cos: clean(Math.cos(rotation)),
+  sin: clean(Math.sin(rotation)),
+})
+
+/** A clockwise angle in degrees, normalised to (-180, 180]. */
+export function normalizeDegrees(degrees: number): number {
+  const value = ((degrees % 360) + 360) % 360
+  return value > 180 ? value - 360 : value
+}
+
 /** The frame after turning: a quarter turn swaps the axes. */
 export function rotatedSize(width: number, height: number, turns: QuarterTurns): Size {
-  return turns % 2 === 1 ? { width: height, height: width } : { width, height }
+  return rotatedFrameSize(width, height, (normalizeTurns(turns) * Math.PI) / 2)
+}
+
+/**
+ * The axis-aligned frame a source occupies after any rotation. A quarter turn
+ * is the familiar swap; an arbitrary angle is the bounding box, so rotating
+ * never clips the photo.
+ */
+export function rotatedFrameSize(width: number, height: number, rotation: number): Size {
+  const { cos, sin } = trig(rotation)
+  const absCos = Math.abs(cos)
+  const absSin = Math.abs(sin)
+  return {
+    width: width * absCos + height * absSin,
+    height: width * absSin + height * absCos,
+  }
 }
 
 export function normalizeTurns(turns: number): QuarterTurns {
@@ -43,24 +76,44 @@ export function normalizeTurns(turns: number): QuarterTurns {
 }
 
 /**
- * Where to place the unrotated source so it fills the rotated frame, for each
- * quarter turn. The four cases are the standard canvas recipe; expressing them
- * once is what keeps the preview and the upload in step.
+ * Where to place the unrotated source so its centre sits at the frame's centre.
+ * The quarter turns are the familiar canvas recipe; the general form also
+ * handles an arbitrary angle.
  */
-export function sourcePlacement(turns: QuarterTurns, sourceWidth: number, sourceHeight: number): SourcePlacement {
-  switch (normalizeTurns(turns)) {
-    case 1:
-      return { originX: sourceHeight, originY: 0, rotation: Math.PI / 2 }
-    case 2:
-      return { originX: sourceWidth, originY: sourceHeight, rotation: Math.PI }
-    case 3:
-      return { originX: 0, originY: sourceWidth, rotation: (3 * Math.PI) / 2 }
-    default:
-      return { originX: 0, originY: 0, rotation: 0 }
+export function rotatedPlacement(rotation: number, sourceWidth: number, sourceHeight: number): SourcePlacement {
+  const frame = rotatedFrameSize(sourceWidth, sourceHeight, rotation)
+  const { cos, sin } = trig(rotation)
+  const halfWidth = sourceWidth / 2
+  const halfHeight = sourceHeight / 2
+  return {
+    originX: frame.width / 2 - (halfWidth * cos - halfHeight * sin),
+    originY: frame.height / 2 - (halfWidth * sin + halfHeight * cos),
+    rotation,
   }
 }
 
+/** The quarter-turn form of `rotatedPlacement`, kept for existing callers. */
+export function sourcePlacement(turns: QuarterTurns, sourceWidth: number, sourceHeight: number): SourcePlacement {
+  return rotatedPlacement((normalizeTurns(turns) * Math.PI) / 2, sourceWidth, sourceHeight)
+}
+
 /** A source pixel's place in the rotated frame — the inverse the tests use. */
+export function pointInRotatedFrameAt(
+  rotation: number,
+  sourceWidth: number,
+  sourceHeight: number,
+  x: number,
+  y: number,
+): { x: number; y: number } {
+  const placement = rotatedPlacement(rotation, sourceWidth, sourceHeight)
+  const { cos, sin } = trig(rotation)
+  return {
+    x: placement.originX + x * cos - y * sin,
+    y: placement.originY + x * sin + y * cos,
+  }
+}
+
+/** The quarter-turn form of `pointInRotatedFrameAt`, kept for existing tests. */
 export function pointInRotatedFrame(
   turns: QuarterTurns,
   sourceWidth: number,
@@ -68,13 +121,7 @@ export function pointInRotatedFrame(
   x: number,
   y: number,
 ): { x: number; y: number } {
-  const placement = sourcePlacement(turns, sourceWidth, sourceHeight)
-  const cos = Math.cos(placement.rotation)
-  const sin = Math.sin(placement.rotation)
-  return {
-    x: placement.originX + x * cos - y * sin,
-    y: placement.originY + x * sin + y * cos,
-  }
+  return pointInRotatedFrameAt((normalizeTurns(turns) * Math.PI) / 2, sourceWidth, sourceHeight, x, y)
 }
 
 /** The whole frame — the crop a person gets before touching anything. */
