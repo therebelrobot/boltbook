@@ -52,7 +52,7 @@ export function AssistedImport() {
         body: { enabled, baseUrl: baseUrl.trim() === '' ? null : baseUrl.trim(), model: model.trim() === '' ? null : model.trim() },
       })
       setSettings(result)
-      setNote(enabled ? 'Assisted import is on.' : 'Assisted import is off.')
+      setNote(enabled ? 'Assisted import and extraction is on.' : 'Assisted import and extraction is off.')
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not save that.')
     } finally {
@@ -65,13 +65,13 @@ export function AssistedImport() {
   if (!settings.enabled) {
     return (
       <div className="assisted">
-        <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Assisted import</h3>
+        <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Assisted import and extraction</h3>
         <p className="muted" style={{ marginTop: 0 }}>
-          Read a pattern with a model you supply. Off by default; nothing in the app mentions it until
-          you turn it on.
+          Read a pattern, or a PDF's instructions, with a model you supply. Off by default; nothing in the app
+          mentions it until you turn it on.
         </p>
         <button type="button" className="button" disabled={busy} onClick={() => void save(true)}>
-          Turn on assisted import…
+          Turn on assisted import and extraction…
         </button>
         {error && <p className="error">{error}</p>}
         {note && <p className="muted">{note}</p>}
@@ -81,10 +81,10 @@ export function AssistedImport() {
 
   return (
     <div className="assisted">
-      <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Assisted import</h3>
+      <h3 style={{ fontSize: '0.9375rem', marginTop: '1.25rem' }}>Assisted import and extraction</h3>
       <p className="muted" style={{ marginTop: 0 }}>
-        Text or a photo you choose is sent to the endpoint below, and nothing else leaves your
-        instance. A local model keeps everything here.
+        Text, a photo, or a PDF's extracted instructions that you choose is sent to the endpoint below, and
+        nothing else leaves your instance. A local model keeps everything here.
       </p>
       <label className="field" htmlFor="ai-base-url">
         <span className="label">Endpoint</span>

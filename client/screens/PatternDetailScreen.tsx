@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, photoUrl, uploadPhoto } from '../api'
+import { AssistedSteps } from '../components/AssistedSteps'
 import { EntitySheet } from '../components/EntitySheet'
 import { InstructionsEditor, InstructionSteps } from '../components/InstructionsEditor'
 import { PatternFileField } from '../components/PatternFileField'
@@ -32,6 +33,8 @@ export function PatternDetailScreen({ id }: PatternDetailScreenProps) {
   const [sheet, setSheet] = useState<'edit' | null>(null)
   const [editingViews, setEditingViews] = useState(false)
   const [editingSteps, setEditingSteps] = useState(false)
+  const [assistedOn, setAssistedOn] = useState(false)
+  const [extractingSteps, setExtractingSteps] = useState(false)
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
   const [pendingPrepared, setPendingPrepared] = useState<PreparedPhoto | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
@@ -53,6 +56,20 @@ export function PatternDetailScreen({ id }: PatternDetailScreenProps) {
     // The pattern is addressed by id; nothing else re-fetches it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
+
+  // The extraction action exists only while assisted import is on; turning it
+  // off removes it rather than hiding it deeper (v2-plan §20).
+  useEffect(() => {
+    let cancelled = false
+    api<{ enabled: boolean }>('/api/ai/settings')
+      .then((settings) => {
+        if (!cancelled) setAssistedOn(settings.enabled)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const requestPhoto = (): void => {
     setPhotoError(null)
@@ -178,6 +195,11 @@ export function PatternDetailScreen({ id }: PatternDetailScreenProps) {
       <section className="detail-section">
         <div className="section-head">
           <span className="label">Instructions</span>
+          {assistedOn && pattern.files.length > 0 && !editingSteps && (
+            <button type="button" className="button plain" onClick={() => setExtractingSteps(true)}>
+              Extract from PDF
+            </button>
+          )}
           <button type="button" className="button plain" onClick={() => setEditingSteps((open) => !open)}>
             {editingSteps ? 'Done' : 'Edit'}
           </button>
@@ -189,6 +211,20 @@ export function PatternDetailScreen({ id }: PatternDetailScreenProps) {
         )}
         {!editingSteps && pattern.steps.length === 0 && <p className="muted">No steps yet.</p>}
       </section>
+
+      {extractingSteps && (
+        <AssistedSteps
+          patternId={pattern.id}
+          files={pattern.files}
+          existingStepCount={pattern.steps.length}
+          onClose={() => setExtractingSteps(false)}
+          onAdded={() => {
+            setExtractingSteps(false)
+            toast({ message: 'Steps added.' })
+            void reload()
+          }}
+        />
+      )}
 
       <PatternFileField
         patternId={pattern.id}

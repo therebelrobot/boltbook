@@ -534,6 +534,11 @@ export interface AiSuggestion {
   notes: string | null
 }
 
+/** The model's suggested instruction steps, reviewed before anything is written. */
+export interface AiStepSuggestion {
+  steps: PatternStepInput[]
+}
+
 export interface Status {
   ok: true
   fabricCount: number

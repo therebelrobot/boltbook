@@ -584,6 +584,12 @@ against a **local stub server**, so the suite never calls a model.
   **extraction** — text and pixels into fields the person could have typed — and it must not grow
   into "what should I sew". Worth writing down before it drifts.
 
+**Instruction steps (2026-11-30).** The same path also reads a pattern's owned PDF into the ordered
+step list. The browser extracts the PDF's text layer locally; only that text is sent, the sheet
+names the endpoint before sending, and the suggested steps are reviewed, edited and trimmed before
+they are added through the ordinary step API. A scanned PDF with no text layer says so. The PDF
+bytes never leave the instance, and the call is audited without the text.
+
 ---
 
 ## 21. White balance across a fabric's photos — M

@@ -8,9 +8,11 @@ import {
   AiError,
   completionsUrl,
   parseModelReply,
+  parseStepsReply,
   readAiSettings,
   readApiKey,
   suggestFromModel,
+  suggestStepsFromModel,
 } from '../server/ai'
 import { writeSetting } from '../server/settings'
 
@@ -73,6 +75,13 @@ test('with the switch off, the route is absent and the model is not called', asy
     body: JSON.stringify({ text: 'a pattern' }),
   })
   assert.equal(response.status, 404, 'the endpoint does not exist while it is off')
+
+  const steps = await application.app.request('/api/ai/steps', {
+    method: 'POST',
+    headers: { 'x-boltbook-request': '1', cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'a pattern' }),
+  })
+  assert.equal(steps.status, 404, 'step extraction is behind the same switch')
 })
 
 test('a stub endpoint returns suggestions that are reviewed before anything is saved', async () => {
@@ -226,4 +235,90 @@ test('a model with nothing to say is an error, not a record', async () => {
     () => suggestFromModel(database, {}, { environment: { BOLTBOOK_AI_KEY: 'k' } as NodeJS.ProcessEnv }),
     (error: unknown) => error instanceof AiError,
   )
+})
+
+test('a PDF’s instructions come back as ordered steps', async () => {
+  const stub = await startStub({
+    reply: {
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              steps: [
+                { title: 'Cutting', text: 'Cut the front and back on the fold.' },
+                { title: null, text: 'Press the seams open.' },
+              ],
+            }),
+          },
+        },
+      ],
+    },
+  })
+  try {
+    const database = openDatabase(':memory:')
+    writeSetting(database, 'ai.enabled', 'true')
+    writeSetting(database, 'ai.base_url', `http://127.0.0.1:${stub.port}`)
+    writeSetting(database, 'ai.model', 'a-local-model')
+
+    const suggestion = await suggestStepsFromModel(
+      database,
+      { text: 'CUTTING\nCut the front and back on the fold.\nPress the seams open.' },
+      { environment: { BOLTBOOK_AI_KEY: 'test-key' } as NodeJS.ProcessEnv },
+    )
+    assert.deepEqual(suggestion.steps, [
+      { title: 'Cutting', text: 'Cut the front and back on the fold.' },
+      { title: null, text: 'Press the seams open.' },
+    ])
+
+    const sent = JSON.parse(stub.calls![0]!.body) as { messages: Array<{ role: string; content: string }> }
+    assert.match(sent.messages[0]!.content, /steps/)
+    assert.match(sent.messages[1]!.content, /Cut the front and back/)
+  } finally {
+    await stopStub(stub.server)
+  }
+})
+
+test('a malformed step reply is no suggestion', async () => {
+  const stub = await startStub({ reply: { choices: [{ message: { content: 'Here are some steps!' } }] } })
+  try {
+    const database = openDatabase(':memory:')
+    writeSetting(database, 'ai.enabled', 'true')
+    writeSetting(database, 'ai.base_url', `http://127.0.0.1:${stub.port}`)
+    writeSetting(database, 'ai.model', 'a-local-model')
+
+    await assert.rejects(
+      () =>
+        suggestStepsFromModel(
+          database,
+          { text: 'Cut it out.' },
+          { environment: { BOLTBOOK_AI_KEY: 'k' } as NodeJS.ProcessEnv },
+        ),
+      /did not answer with JSON/,
+    )
+  } finally {
+    await stopStub(stub.server)
+  }
+})
+
+test('the step parser drops junk and keeps the order', () => {
+  const suggestion = parseStepsReply({
+    choices: [
+      {
+        message: {
+          content: JSON.stringify({
+            steps: [
+              { title: 'Cutting', text: 'Cut it out.' },
+              { title: null, text: '   ' },
+              { text: 'Sew it.' },
+              'not a step',
+            ],
+          }),
+        },
+      },
+    ],
+  })
+  assert.deepEqual(suggestion.steps, [
+    { title: 'Cutting', text: 'Cut it out.' },
+    { title: null, text: 'Sew it.' },
+  ])
 })
