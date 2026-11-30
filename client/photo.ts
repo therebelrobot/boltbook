@@ -11,7 +11,14 @@
  * all. If both fail the message says so, rather than surfacing a decode error.
  */
 
-import { cropScale, normalizeTurns, rotatedSize, sourcePlacement, type CropRect, type QuarterTurns } from './crop'
+import {
+  cropScale,
+  normalizeTurns,
+  rotatedFrameSize,
+  rotatedPlacement,
+  type CropRect,
+  type QuarterTurns,
+} from './crop'
 
 export interface PreparedPhoto {
   blob: Blob
@@ -19,10 +26,13 @@ export interface PreparedPhoto {
   heightPx: number
 }
 
-/** Crop and quarter turns are applied in the *same* re-encode as the downscale. */
+/** Crop and rotation are applied in the *same* re-encode as the downscale. */
 export interface PreparePhotoOptions {
   crop?: CropRect | null
+  /** Clockwise quarter turns; kept for callers that think in 90° steps. */
   turns?: QuarterTurns
+  /** An additional clockwise angle in degrees, on top of `turns`. */
+  rotationDegrees?: number
   maximumEdge?: number
   quality?: number
 }
@@ -70,18 +80,19 @@ async function decodeImage(file: Blob): Promise<DecodedImage> {
 }
 
 /**
- * One decode, one encode. Crop, quarter turns, downscale and the EXIF strip all
+ * One decode, one encode. Crop, rotation, downscale and the EXIF strip all
  * happen in this single pass, so the photo is never compressed twice
  * (v2-plan §13). The browser already applied EXIF orientation when decoding, so
- * a phone photo arrives upright and the manual turns are from there.
+ * a phone photo arrives upright and the manual rotation is from there.
  */
 export async function preparePhoto(file: Blob, options: PreparePhotoOptions = {}): Promise<PreparedPhoto> {
   const maximumEdge = options.maximumEdge ?? 2000
   const quality = options.quality ?? 0.8
   const turns = normalizeTurns(options.turns ?? 0)
+  const rotation = (turns * Math.PI) / 2 + ((options.rotationDegrees ?? 0) * Math.PI) / 180
   const decoded = await decodeImage(file)
   try {
-    const frame = rotatedSize(decoded.width, decoded.height, turns)
+    const frame = rotatedFrameSize(decoded.width, decoded.height, rotation)
     const crop = options.crop ?? { x: 0, y: 0, width: frame.width, height: frame.height }
     const scale = cropScale(crop, maximumEdge)
     const widthPx = Math.max(1, Math.round(crop.width * scale))
@@ -93,7 +104,7 @@ export async function preparePhoto(file: Blob, options: PreparePhotoOptions = {}
     const context = canvas.getContext('2d')
     if (!context) throw new Error('This browser cannot prepare images.')
 
-    const placement = sourcePlacement(turns, decoded.width, decoded.height)
+    const placement = rotatedPlacement(rotation, decoded.width, decoded.height)
     context.scale(scale, scale)
     context.translate(-crop.x, -crop.y)
     context.translate(placement.originX, placement.originY)

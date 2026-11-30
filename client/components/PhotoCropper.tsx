@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet } from './Sheet'
 import {
   fitAspect,
-  normalizeTurns,
-  rotatedSize,
-  sourcePlacement,
+  normalizeDegrees,
+  rotatedFrameSize,
+  rotatedPlacement,
   type CropRect,
-  type QuarterTurns,
   type Size,
 } from '../crop'
 import { preparePhoto, type PreparedPhoto } from '../photo'
@@ -69,7 +68,7 @@ interface PhotoCropperProps {
  */
 export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSave }: PhotoCropperProps) {
   const [preview, setPreview] = useState<{ url: string; image: HTMLImageElement } | null>(null)
-  const [turns, setTurns] = useState<QuarterTurns>(0)
+  const [rotation, setRotation] = useState(0)
   const [ratio, setRatio] = useState<Ratio>('free')
   const [crop, setCrop] = useState<FractionRect>(FULL)
   const [error, setError] = useState<string | null>(null)
@@ -108,7 +107,17 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     }
   }, [source])
 
-  const frame = preview ? rotatedSize(preview.image.naturalWidth, preview.image.naturalHeight, turns) : null
+  const frame = useMemo(
+    () =>
+      preview
+        ? rotatedFrameSize(
+            preview.image.naturalWidth,
+            preview.image.naturalHeight,
+            (rotation * Math.PI) / 180,
+          )
+        : null,
+    [preview, rotation],
+  )
   // The frame box is sized by aspect ratio and capped at the sheet's width; the
   // canvas is drawn at full frame resolution and stretched to that box. Sizing
   // the canvas itself and then letting `max-width` clamp it squashed the image.
@@ -126,18 +135,18 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     // transform is what puts the unturned image into it.
     const sourceWidth = preview.image.naturalWidth
     const sourceHeight = preview.image.naturalHeight
-    const placement = sourcePlacement(turns, sourceWidth, sourceHeight)
+    const placement = rotatedPlacement((rotation * Math.PI) / 180, sourceWidth, sourceHeight)
     context.save()
     context.translate(placement.originX, placement.originY)
     context.rotate(placement.rotation)
     context.drawImage(preview.image, 0, 0, sourceWidth, sourceHeight)
     context.restore()
-  }, [preview, frame, turns])
+  }, [preview, frame, rotation])
 
   const rotate = (): void => {
-    // A quarter turn resets the crop to the whole new frame: predictable, and
-    // it cannot leave a box hanging over an edge that no longer exists.
-    setTurns((current) => normalizeTurns(current + 1))
+    // The 90° shortcut still resets the crop to the whole new frame:
+    // predictable, and it cannot leave a box hanging over an edge.
+    setRotation((current) => normalizeDegrees(current + 90))
     setCrop(FULL)
   }
 
@@ -201,7 +210,10 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     setBusy(true)
     setError(null)
     try {
-      const prepared = await preparePhoto(source, { crop: fromFractions(crop, frame), turns })
+      const prepared = await preparePhoto(source, {
+        crop: fromFractions(crop, frame),
+        rotationDegrees: rotation,
+      })
       await onSave(prepared)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not prepare the photo.')
@@ -263,9 +275,28 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
             </button>
           </div>
 
+          <label className="field cropper-angle" htmlFor="cropper-angle">
+            <span className="label">Fine rotation</span>
+            <div className="cropper-angle-control">
+              <input
+                id="cropper-angle"
+                type="range"
+                min={-180}
+                max={180}
+                step={1}
+                value={rotation}
+                onChange={(event) => setRotation(Number(event.target.value))}
+              />
+              <output htmlFor="cropper-angle">{rotation}°</output>
+            </div>
+          </label>
+
           <div className="actions">
             <button type="button" className="button" onClick={rotate}>
-              Rotate
+              Rotate 90°
+            </button>
+            <button type="button" className="button" onClick={() => setRotation(0)} disabled={rotation === 0}>
+              Straighten
             </button>
             <button type="button" className="button" onClick={onCancel} disabled={busy}>
               Cancel

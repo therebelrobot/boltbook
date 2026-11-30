@@ -596,6 +596,7 @@ a.button {
 .photo-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  align-items: start;
   gap: 0.5rem;
   margin: 0.5rem 0;
 }
@@ -608,13 +609,11 @@ a.button {
   /*
    * `height: auto` is load-bearing. The img carries width/height attributes
    * from the stored pixel size, and those are presentational hints the browser
-   * turns into a used height — a 600×1800 photo then renders 114×1800, a tall
-   * skinny strip, because a definite height leaves `aspect-ratio` nothing to
-   * do. Author CSS beats the hint, and the grid keeps the thumbnail square.
+   * turns into a used height. Author CSS beats the hint, and the image keeps
+   * its own aspect ratio: a 4:1 swatch strip stays a strip instead of being
+   * zoomed into a square by `object-fit: cover`.
    */
   height: auto;
-  aspect-ratio: 1;
-  object-fit: cover;
   border-radius: 10px;
   border: 1px solid var(--line);
   display: block;
@@ -791,6 +790,21 @@ a.button {
   display: block;
   width: 100%;
   height: 100%;
+}
+.cropper-angle-control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.cropper-angle-control input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+.cropper-angle-control output {
+  min-width: 3.25rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
 }
 .cropper-overlay {
   position: absolute;
