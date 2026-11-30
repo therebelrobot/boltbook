@@ -33,6 +33,7 @@ import {
   AiError,
   readAiSettings,
   suggestFromModel,
+  suggestStepsFromModel,
 } from './ai'
 import { readSetting, writeSetting } from './settings'
 import {
@@ -1129,6 +1130,27 @@ export function createApplication(dependencies: ApplicationDependencies) {
       const suggestion = await suggestFromModel(database, { text: body.text, imageDataUrl: body.imageDataUrl })
       // The audit says a model was asked; it never says what was sent.
       audit(context, 'assisted_parse')
+      return context.json({ suggestion })
+    } catch (caught) {
+      if (caught instanceof AiError) throw new RecordValidationError(caught.message)
+      throw caught
+    }
+  })
+
+  // The same switch, key and disclosure rule, for a pattern PDF's instructions.
+  app.post('/api/ai/steps', async (context) => {
+    if (readAiSettings(database).enabled !== true) {
+      throw new RecordNotFoundError('No such endpoint.')
+    }
+    const body = await readJsonBody(
+      context,
+      z.object({
+        text: z.string().min(1).max(30_000),
+      }),
+    )
+    try {
+      const suggestion = await suggestStepsFromModel(database, { text: body.text })
+      audit(context, 'assisted_steps')
       return context.json({ suggestion })
     } catch (caught) {
       if (caught instanceof AiError) throw new RecordValidationError(caught.message)

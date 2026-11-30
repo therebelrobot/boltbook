@@ -195,7 +195,7 @@ are all real:
   stage now copies `scripts/`, runs the pdf.js and Tesseract asset copy, and asserts the
   worker/WASM/model files are in `dist/`.
 
-347 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
+354 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
 
 **Built since:** a shopping list from a project's shortfall, tag hygiene (rename, merge, delete
 unused), photos on every record, costing (per currency), read-only detail screens, crop and rotate,
@@ -203,8 +203,8 @@ unused), photos on every record, costing (per currency), read-only detail screen
 swatches with a photo reader, white balance across a fabric's photos, a **role** on fabric (lining,
 interfacing), search across notions and projects, **pattern capture** — a pattern starts from a
 photo, a PDF or a URL, and the artifact is kept — **multiple PDFs per pattern**, an ordered
-**instructions** list, and read-only detail screens for patterns and projects. See
-[`docs/v2-plan.md`](docs/v2-plan.md).
+**instructions** list, an optional BYOK **step extraction from a PDF**, and read-only detail
+screens for patterns and projects. See [`docs/v2-plan.md`](docs/v2-plan.md).
 
 **Not yet:** importing from a Threadloop or Stash Hub export, merge import, an optional
 off-by-default assisted-import path, and **sync** — a stated non-goal for v2, with the reason

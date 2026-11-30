@@ -1144,6 +1144,13 @@ a.button {
 .instruction-add {
   margin-top: 0.75rem;
 }
+.assisted-step {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.6rem;
+  background: var(--surface);
+}
 .instruction-steps ol {
   margin: 0.5rem 0 0;
   padding: 0;
