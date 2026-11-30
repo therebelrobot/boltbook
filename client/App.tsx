@@ -5,7 +5,9 @@ import { ToastProvider } from './components/Toast'
 import { AccessScreen } from './screens/AccessScreen'
 import { LabelsScreen } from './screens/LabelsScreen'
 import { LocationScreen } from './screens/LocationScreen'
+import { PatternDetailScreen } from './screens/PatternDetailScreen'
 import { PatternsScreen } from './screens/PatternsScreen'
+import { ProjectDetailScreen } from './screens/ProjectDetailScreen'
 import { ProjectsScreen } from './screens/ProjectsScreen'
 import { SearchScreen } from './screens/SearchScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
@@ -45,12 +47,18 @@ export function App() {
 
   const activeTab: TabName = (tabNames as readonly string[]).includes(route.name) ? (route.name as TabName) : 'stash'
   const locationName = route.name === 'location' ? route.id : null
+  const patternDetail = route.name === 'patterns' ? route.id : null
+  const projectDetail = route.name === 'projects' ? route.id : null
   const detailKind = STASH_KINDS.find((entry) => entry.key === route.name) ?? null
   const heading = detailKind
     ? { title: detailKind.singular }
-    : locationName
-      ? { title: 'Location', subtitle: locationName }
-      : TITLES[activeTab]
+    : patternDetail
+      ? { title: 'Pattern' }
+      : projectDetail
+        ? { title: 'Project' }
+        : locationName
+          ? { title: 'Location', subtitle: locationName }
+          : TITLES[activeTab]
 
   if (unreachable) {
     return (
@@ -73,6 +81,10 @@ export function App() {
         >
           {detailKind && route.id ? (
             <StashDetailScreen key={`${detailKind.key}-${route.id}`} kind={detailKind.key} id={route.id} />
+          ) : patternDetail ? (
+            <PatternDetailScreen key={patternDetail} id={patternDetail} />
+          ) : projectDetail ? (
+            <ProjectDetailScreen key={projectDetail} id={projectDetail} />
           ) : locationName ? (
             <LocationScreen key={locationName} name={locationName} />
           ) : (

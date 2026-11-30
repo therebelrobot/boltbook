@@ -24,6 +24,7 @@ import {
 } from '../patternCapture'
 import type { AiSuggestion, UrlPatternSuggestion } from '../../shared/model'
 import { preparePhoto, type PreparedPhoto } from '../photo'
+import { navigate } from '../router'
 import type { Pattern } from '../../shared/model'
 
 const PATHS = '/api/patterns'
@@ -532,7 +533,7 @@ export function PatternsScreen() {
                 type="button"
                 className="row"
                 key={pattern.id}
-                onClick={() => setSheet({ mode: 'edit', id: pattern.id })}
+                onClick={() => navigate('patterns', pattern.id)}
               >
                 {pattern.photos[0] ? (
                   <img
@@ -542,12 +543,12 @@ export function PatternsScreen() {
                     width={44}
                     height={44}
                   />
-                ) : pattern.file?.thumbnail ? (
+                ) : pattern.files[0]?.thumbnail ? (
                   // Only when there is one: a PDF may be stored without a
                   // thumbnail, and asking for it anyway is a 404 in the row.
                   <img
                     className="swatch"
-                    src={patternThumbnailUrl(pattern.id, pattern.file.id)}
+                    src={patternThumbnailUrl(pattern.id, pattern.files[0].id)}
                     alt=""
                     width={44}
                     height={44}
@@ -565,7 +566,8 @@ export function PatternsScreen() {
                       pattern.number,
                       pattern.category,
                       pattern.sizeMin && `size ${pattern.sizeMin}${pattern.sizeMax ? `–${pattern.sizeMax}` : ''}`,
-                      pattern.file && `PDF${pattern.file.pageCount ? ` · ${pattern.file.pageCount} pp` : ''}`,
+                      pattern.files.length > 0 &&
+                        `PDF${pattern.files.length > 1 ? ` ×${pattern.files.length}` : pattern.files[0]?.pageCount ? ` · ${pattern.files[0]?.pageCount} pp` : ''}`,
                       pattern.tags.length > 0 && pattern.tags.map((tag) => `#${tag}`).join(' '),
                     ]) || 'No details yet'}
                   </span>
@@ -701,7 +703,7 @@ export function PatternsScreen() {
               <PatternFileField
                 patternId={sheet.id}
                 patternName={editRecord.name}
-                file={editRecord.file}
+                files={editRecord.files}
                 onChanged={() => void reload()}
               />
               <ViewsEditor pattern={editRecord} onChanged={() => void reload()} />

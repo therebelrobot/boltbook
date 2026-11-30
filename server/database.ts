@@ -48,6 +48,9 @@ import { DatabaseSync } from 'node:sqlite'
  *     vocabulary replaces `pattern_requirement.role`, whose `main` is renamed
  *     to `garment` here, so "interfacing" means one thing in both places. The
  *     role is a filter, not a search field, so `fabric_fts` is untouched.
+ * 17 — a pattern owns a list of PDFs, not one: `pattern_file` is rebuilt
+ *     without `UNIQUE(pattern_id)`, preserving every existing row.
+ * 18 — `pattern_step`: an ordered instructions list per pattern.
  */
 /** Exported for the migration tests: they build an older schema and step it forward. */
 export const MIGRATIONS: string[] = [
@@ -551,6 +554,52 @@ export const MIGRATIONS: string[] = [
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );`,
+
+   // A pattern is not one file. A pattern often ships as body + lining, or A0
+   // plus tiled A4, or instructions plus pattern — so `pattern_file` loses its
+   // `UNIQUE(pattern_id)` and becomes a list. SQLite cannot drop a constraint in
+   // place, so the table is rebuilt and every existing row is copied across; a
+   // pattern that had one PDF still has exactly that one.
+   `CREATE TABLE pattern_file_many (
+      id                     TEXT PRIMARY KEY,
+      pattern_id             TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+      filename               TEXT NOT NULL,
+      content_type           TEXT NOT NULL,
+      page_count             INTEGER,
+      pdf_bytes              BLOB NOT NULL,
+      thumbnail_content_type TEXT,
+      thumbnail_bytes        BLOB,
+      thumbnail_width_px     INTEGER,
+      thumbnail_height_px    INTEGER,
+      created_at             TEXT NOT NULL,
+      updated_at             TEXT NOT NULL
+    );
+    INSERT INTO pattern_file_many (id, pattern_id, filename, content_type, page_count,
+                                   pdf_bytes, thumbnail_content_type, thumbnail_bytes,
+                                   thumbnail_width_px, thumbnail_height_px,
+                                   created_at, updated_at)
+      SELECT id, pattern_id, filename, content_type, page_count,
+             pdf_bytes, thumbnail_content_type, thumbnail_bytes,
+             thumbnail_width_px, thumbnail_height_px,
+             created_at, updated_at
+        FROM pattern_file;
+    DROP TABLE pattern_file;
+    ALTER TABLE pattern_file_many RENAME TO pattern_file;
+    CREATE INDEX pattern_file_pattern_idx ON pattern_file(pattern_id, created_at);`,
+
+   // The steps you follow. A sewing pattern is an ordered sequence, not a blob
+   // of notes: each row is one step, `position` is its place, and an optional
+   // `title` is the section heading it sits under (Mealie's instruction model).
+   `CREATE TABLE pattern_step (
+      id         TEXT PRIMARY KEY,
+      pattern_id TEXT NOT NULL REFERENCES pattern(id) ON DELETE CASCADE,
+      position   INTEGER NOT NULL,
+      title      TEXT,
+      text       TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX pattern_step_pattern_idx ON pattern_step(pattern_id, position);`,
 ]
 
 export type Database = DatabaseSync

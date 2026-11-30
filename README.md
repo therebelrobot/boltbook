@@ -48,17 +48,19 @@ fabric on the shelf and the patterns in the box, and answers the question a proj
   is left is always the current length.
 - **Patterns** — brand, number, format, size range, difficulty, category, plus **views**, each
   with its own yardage requirements and notions — all editable in the client.
-- **Pattern PDFs** — the pattern owns its PDF (25 MB cap) with a page count and a first-page
-  thumbnail; open it in a tab, export it with the records, or **print it tiled** across A4 or
-  Letter at 100% with overlap, registration marks and a 50 mm scale check.
+- **Pattern PDFs** — a pattern owns **one or more PDFs** (25 MB each), each with a page count and
+  a first-page thumbnail; open one in a tab, export them with the records, or **print one tiled**
+  across A4 or Letter at 100% with overlap, registration marks and a 50 mm scale check.
+- **Instructions** — an ordered step list per pattern, with optional section headings, editable
+  in place and read in order on the pattern's detail screen.
 - **Scan an envelope** — photograph a pattern envelope; a **local WASM OCR model** reads it in the
   browser. Brand, number, name, size range, format, category and view letters are prefilled for
   review, with the raw text and a confidence. The **reading** runs on your device and nothing leaves
   it; the photo itself is kept as the pattern's cover on your own instance, and nothing is saved
   until you press Save.
 - **Pattern capture** — a pattern starts from a **photo, a PDF or a URL**, and the artifact is kept:
-  the photo becomes the cover, the PDF the owned file. A pasted URL is read on your instance behind a
-  guard that refuses anything inside your own network.
+  the photo becomes the cover, the PDF one of the owned files. A pasted URL is read on your
+  instance behind a guard that refuses anything inside your own network.
 - **Storage labels** — a printable sheet of QR labels, one per location. Scanning one opens a
   location screen listing every fabric, thread, notion and tool in that bin.
 - **Tags** — one vocabulary shared by every record, filterable, and searchable.
@@ -168,22 +170,24 @@ then claim the instance again with the setup token.
 
 ## Status
 
-**v1 complete — M1–M7. v2a and v2b built — pattern PDFs, storage labels, tiled printing and local
-envelope OCR.** The backend, the client, and shipping are all real:
+**v1 complete — M1–M7. v2a–v2c built — multiple pattern PDFs, instructions, storage labels, tiled
+printing, local envelope OCR and read-only detail screens.** The backend, the client, and shipping
+are all real:
 
 - **Server** — fabrics (with photos and **cuts**, the pieces a cloth is cut into), patterns with
-  views, requirements and an owned PDF, notions, thread and tools, tags, projects with allocation
-  and the shortfall rule, FTS5 search across the six indexed entities (plus a pass over the tags),
-  distinct storage locations for the label sheet, single-user auth in the house model, an audit log,
-  and a one-zip export.
+  views, requirements, instructions and owned PDFs, notions, thread and tools, tags, projects with
+  allocation and the shortfall rule, FTS5 search across the six indexed entities (plus a pass over
+  the tags), distinct storage locations for the label sheet, single-user auth in the house model, an
+  audit log, and a one-zip export.
 - **Client** — React + Vite, mobile-first: bottom navigation, camera-first fabric capture with
   client-side downscale and EXIF stripping, drag-to-dismiss sheets, delete with undo, the yardage
-  meter, tags, the pattern views/requirements editor, a per-device metric/imperial choice, the
-  pattern PDF card with a client-rendered thumbnail, the location screen, the QR label sheet, the
-  tiled print preview, and **local envelope OCR** (Tesseract WASM in a worker, no upload) with a
-  review-before-save flow. All verified in a real browser (the screenshots above), at desktop and
-  phone widths; an A0 fixture prints to 25 A4 pages with the 50 mm check, a printed label QR
-  decodes back to its location URL, and an envelope scan prefilled and saved with its view letters.
+  meter, tags, the pattern views/requirements editor, the instructions editor, a per-device
+  metric/imperial choice, the pattern PDF cards with client-rendered thumbnails, the location
+  screen, the QR label sheet, the tiled print preview, read-only detail screens for every entity,
+  and **local envelope OCR** (Tesseract WASM in a worker, no upload) with a review-before-save flow.
+  All verified in a real browser (the screenshots above), at desktop and phone widths; an A0 fixture
+  prints to 25 A4 pages with the 50 mm check, a printed label QR decodes back to its location URL,
+  and an envelope scan prefilled and saved with its view letters.
 - **Ship** — a multi-stage Docker image with no `node_modules` in the runtime layer, `compose.yaml`,
   CI that typechecks/builds/tests and builds both architectures, and a GHCR publish workflow with
   provenance and an SBOM. The image was built and run: it serves the client and the static assets
@@ -191,14 +195,16 @@ envelope OCR.** The backend, the client, and shipping are all real:
   stage now copies `scripts/`, runs the pdf.js and Tesseract asset copy, and asserts the
   worker/WASM/model files are in `dist/`.
 
-321 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
+347 tests, `tsc` clean, `npm audit` clean on Node 26 LTS.
 
 **Built since:** a shopping list from a project's shortfall, tag hygiene (rename, merge, delete
 unused), photos on every record, costing (per currency), read-only detail screens, crop and rotate,
 **cuts** — one cloth, several pieces, each with its own price and pre/post-wash lengths — colour
 swatches with a photo reader, white balance across a fabric's photos, a **role** on fabric (lining,
-interfacing), search across notions and projects, and **pattern capture** — a pattern starts from a
-photo, a PDF or a URL, and the artifact is kept. See [`docs/v2-plan.md`](docs/v2-plan.md).
+interfacing), search across notions and projects, **pattern capture** — a pattern starts from a
+photo, a PDF or a URL, and the artifact is kept — **multiple PDFs per pattern**, an ordered
+**instructions** list, and read-only detail screens for patterns and projects. See
+[`docs/v2-plan.md`](docs/v2-plan.md).
 
 **Not yet:** importing from a Threadloop or Stash Hub export, merge import, an optional
 off-by-default assisted-import path, and **sync** — a stated non-goal for v2, with the reason

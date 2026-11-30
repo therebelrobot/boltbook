@@ -129,21 +129,36 @@ test('a pattern PDF and its thumbnail are exported as files, not base64', async 
     headers: { 'content-type': 'image/png' },
     body: new Uint8Array(thumbnail),
   })
+  const secondPdf = Buffer.from('%PDF-1.7\n% the lining\n%%EOF\n')
+  const secondFile = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/file?pageCount=1&filename=Lining.pdf`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf' },
+      body: new Uint8Array(secondPdf),
+    }),
+  )
 
   const zip = await exportZip(app)
   const names = listEntries(zip).map((entry) => entry.name)
   assert.ok(names.includes(`pattern-files/${file.id}.pdf`))
   assert.ok(names.includes(`pattern-files/thumbs/${file.id}.png`))
+  assert.ok(names.includes(`pattern-files/${secondFile.id}.pdf`))
   assert.deepEqual(readEntry(zip, `pattern-files/${file.id}.pdf`), pdf)
   assert.deepEqual(readEntry(zip, `pattern-files/thumbs/${file.id}.png`), thumbnail)
+  assert.deepEqual(readEntry(zip, `pattern-files/${secondFile.id}.pdf`), secondPdf)
 
   const document = JSON.parse((readEntry(zip, 'boltbook.json') ?? Buffer.alloc(0)).toString('utf8')) as {
     tables: { pattern_file: Array<{ id: string; file: string; thumbnail_file: string; page_count: number }> }
   }
-  assert.equal(document.tables.pattern_file.length, 1)
-  assert.equal(document.tables.pattern_file[0]!.file, `pattern-files/${file.id}.pdf`)
-  assert.equal(document.tables.pattern_file[0]!.thumbnail_file, `pattern-files/thumbs/${file.id}.png`)
-  assert.equal(document.tables.pattern_file[0]!.page_count, 6)
+  assert.equal(document.tables.pattern_file.length, 2)
+  const firstRow = document.tables.pattern_file.find((row) => row.id === file.id)!
+  assert.equal(firstRow.file, `pattern-files/${file.id}.pdf`)
+  assert.equal(firstRow.thumbnail_file, `pattern-files/thumbs/${file.id}.png`)
+  assert.equal(firstRow.page_count, 6)
+  assert.equal(
+    document.tables.pattern_file.find((row) => row.id === secondFile.id)!.file,
+    `pattern-files/${secondFile.id}.pdf`,
+  )
 })
 
 test('an export is recorded in the audit log', async () => {

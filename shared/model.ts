@@ -240,7 +240,7 @@ export interface PatternFileThumbnail {
   heightPx: number | null
 }
 
-/** The PDF a pattern owns. Metadata only; the bytes are served by id. */
+/** One PDF a pattern owns. Metadata only; the bytes are served by id. */
 export interface PatternFile {
   id: string
   patternId: string
@@ -269,12 +269,28 @@ export interface Pattern {
   linkUrl: string | null
   notes: string | null
   views: PatternView[]
-  file: PatternFile | null
+  /** The ordered instructions — a title is a section heading, text is the step. */
+  steps: PatternStep[]
+  /** Zero or more owned PDFs, oldest first. */
+  files: PatternFile[]
   photos: Photo[]
   tags: string[]
   createdAt: string
   updatedAt: string
 }
+
+/** One instruction step. A title is an optional section heading; text is the step. */
+export interface PatternStep {
+  id: string
+  patternId: string
+  position: number
+  title: string | null
+  text: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type PatternStepInput = Pick<PatternStep, 'title' | 'text'>
 
 /** Pattern without its views; the caller may set these, the server owns the rest. */
 export interface PatternInput {

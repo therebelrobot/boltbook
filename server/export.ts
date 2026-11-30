@@ -24,6 +24,7 @@ const TABLES = [
   'pattern',
   'pattern_view',
   'pattern_requirement',
+  'pattern_step',
   'notion',
   'thread',
   'tool',
@@ -78,8 +79,8 @@ export function buildExport(database: Database, exportedAt: string): BuiltExport
       .all() as Row[]
   ).map((row) => ({ ...row, file: fileByPhotoId.get(String(row.id)) ?? null }))
 
-  // Pattern files: the PDF and its thumbnail become entries; the metadata keeps
-  // the pointers. One file per pattern, but written as a list for the reader.
+  // Pattern files: each PDF and its thumbnail become entries; the metadata
+  // keeps the pointers. A pattern may hold several files, so this is a list.
   const patternFileRows = database
     .prepare(
       `SELECT id, pattern_id, filename, content_type, page_count, thumbnail_content_type,
