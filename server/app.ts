@@ -65,6 +65,8 @@ import {
   passphraseConfirmationSchema,
   patternInputSchema,
   patternRequirementInputSchema,
+  patternStepInputSchema,
+  patternStepMoveSchema,
   patternViewInputSchema,
   projectInputSchema,
   setupRequestSchema,
@@ -729,8 +731,8 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.json({ ok: true })
   })
 
-  // The owned pattern PDF. One per pattern; replacing it changes the file id,
-  // which is the cache key, so a stale PDF can never be served.
+  // The owned pattern PDFs. A pattern may hold several; each keeps its own id,
+  // which is the cache key, so a replaced PDF can never be served stale.
 
   app.post('/api/patterns/:patternId/file', async (context) => {
     const contentType = (context.req.header('content-type') ?? '').split(';')[0]!.trim().toLowerCase()
@@ -789,8 +791,33 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.body(new Uint8Array(thumbnail.bytes))
   })
 
-  app.delete('/api/patterns/:patternId/file', (context) => {
-    patterns.deleteFile(context.req.param('patternId'), nowIso())
+  app.delete('/api/patterns/:patternId/file/:fileId', (context) => {
+    patterns.deleteFile(context.req.param('patternId'), context.req.param('fileId'), nowIso())
+    return context.json({ ok: true })
+  })
+
+  // The instructions: an ordered list, edited one step at a time.
+  app.post('/api/patterns/:patternId/steps', async (context) => {
+    const input = await readJsonBody(context, patternStepInputSchema)
+    return context.json(patterns.addStep(context.req.param('patternId'), input, nowIso()), 201)
+  })
+
+  app.put('/api/patterns/:patternId/steps/:stepId', async (context) => {
+    const input = await readJsonBody(context, patternStepInputSchema)
+    return context.json(
+      patterns.replaceStep(context.req.param('patternId'), context.req.param('stepId'), input, nowIso()),
+    )
+  })
+
+  app.post('/api/patterns/:patternId/steps/:stepId/move', async (context) => {
+    const input = await readJsonBody(context, patternStepMoveSchema)
+    return context.json(
+      patterns.moveStep(context.req.param('patternId'), context.req.param('stepId'), input.direction, nowIso()),
+    )
+  })
+
+  app.delete('/api/patterns/:patternId/steps/:stepId', (context) => {
+    patterns.deleteStep(context.req.param('patternId'), context.req.param('stepId'), nowIso())
     return context.json({ ok: true })
   })
 

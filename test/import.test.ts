@@ -52,6 +52,13 @@ async function seedSource(): Promise<{
     headers: { 'content-type': 'image/png' },
     body: new Uint8Array(THUMBNAIL_BYTES),
   })
+  await app.request(`/api/patterns/${pattern.id}/file?pageCount=1&filename=Lining.pdf`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf' },
+    body: new Uint8Array(PDF_BYTES),
+  })
+  await app.request(`/api/patterns/${pattern.id}/steps`, json({ title: 'Cutting', text: 'Cut the front and back.' }))
+  await app.request(`/api/patterns/${pattern.id}/steps`, json({ title: null, text: 'Press the seams.' }))
   const view = await readJson<{ id: string }>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
   await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements`, json({ role: 'garment', lengthMm: 1800, fabricWidthMm: 1400 }))
   const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Archer shirt', status: 'cutting', tags: ['shirt'] })))
@@ -79,11 +86,12 @@ test('a restore reproduces the records, the tags, the views and the photo bytes'
   const result = await readJson<{ ok: boolean; photos: number; patternFiles: number; imported: Record<string, number> }>(response)
   assert.equal(result.ok, true)
   assert.equal(result.photos, 1)
-  assert.equal(result.patternFiles, 1)
+  assert.equal(result.patternFiles, 2)
   assert.equal(result.imported.fabric, 1)
   assert.equal(result.imported.fabric_cut, 1)
   assert.equal(result.imported.project_cut, 1)
-  assert.equal(result.imported.pattern_file, 1)
+  assert.equal(result.imported.pattern_file, 2)
+  assert.equal(result.imported.pattern_step, 2)
   assert.equal(result.imported.tag, 3)
   assert.equal(result.imported.tag_link, 4)
 
@@ -105,16 +113,24 @@ test('a restore reproduces the records, the tags, the views and the photo bytes'
 
   const [pattern] = await readJson<
     Array<{
-      file: { id: string; filename: string; pageCount: number | null; thumbnail: { contentType: string } | null } | null
+      files: Array<{ id: string; filename: string; pageCount: number | null; thumbnail: { contentType: string } | null }>
+      steps: Array<{ title: string | null; text: string }>
       views: Array<{ label: string; requirements: Array<{ role: string; lengthMm: number | null }> }>
     }>
   >(await target.request('/api/patterns'))
   assert.equal(pattern!.views[0]!.label, 'A')
   assert.equal(pattern!.views[0]!.requirements[0]!.lengthMm, 1800)
-  assert.equal(pattern!.file?.id, source.patternFileId)
-  assert.equal(pattern!.file?.filename, 'Archer.pdf')
-  assert.equal(pattern!.file?.pageCount, 4)
-  assert.equal(pattern!.file?.thumbnail?.contentType, 'image/png')
+  assert.equal(pattern!.files.length, 2)
+  assert.equal(pattern!.files[0]!.id, source.patternFileId)
+  assert.equal(pattern!.files[0]!.filename, 'Archer.pdf')
+  assert.equal(pattern!.files[0]!.pageCount, 4)
+  assert.equal(pattern!.files[0]!.thumbnail?.contentType, 'image/png')
+  assert.equal(pattern!.files[1]!.filename, 'Lining.pdf')
+  assert.deepEqual(
+    pattern!.steps.map((step) => step.text),
+    ['Cut the front and back.', 'Press the seams.'],
+  )
+  assert.equal(pattern!.steps[0]!.title, 'Cutting')
 
   // The PDF and its thumbnail came back byte-for-byte from their zip entries.
   const restoredFile = await target.request(`/api/patterns/${source.patternId}/file/${source.patternFileId}`)

@@ -103,7 +103,7 @@ export const PATTERN_FIELDS: readonly FieldSpec[] = [
 export const PROJECT_STATUSES = ['planned', 'cutting', 'sewing', 'done', 'abandoned'] as const
 export const PROJECT_FIELDS: readonly FieldSpec[] = [
   { name: 'title', label: 'Title', kind: 'text', required: true, placeholder: 'Archer shirt in linen' },
-  { name: 'status', label: 'Status', kind: 'select', options: [...PROJECT_STATUSES] },
+  { name: 'status', label: 'Status', kind: 'select', options: [...PROJECT_STATUSES], defaultValue: 'planned' },
   { name: 'startedOn', label: 'Started', kind: 'text', placeholder: 'YYYY-MM-DD' },
   { name: 'finishedOn', label: 'Finished', kind: 'text', placeholder: 'YYYY-MM-DD' },
   { name: 'notes', label: 'Notes', kind: 'textarea' },

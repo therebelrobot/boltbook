@@ -203,11 +203,15 @@ tag(id PK, name UNIQUE)
 tag_link(tag_id FK, entity_type, entity_id, PRIMARY KEY(tag_id, entity_type, entity_id))
          -- entity_type: fabric | pattern | project
 
-pattern_file(id PK, pattern_id FK→pattern UNIQUE ON DELETE CASCADE,
+pattern_file(id PK, pattern_id FK→pattern ON DELETE CASCADE,
              filename, content_type, page_count,
              pdf_bytes BLOB, thumbnail_content_type, thumbnail_bytes BLOB,
              thumbnail_width_px, thumbnail_height_px, created_at, updated_at)
-             -- one owned PDF per pattern; byte size is LENGTH(pdf_bytes)
+             -- zero or more owned PDFs per pattern; byte size is LENGTH(pdf_bytes)
+
+pattern_step(id PK, pattern_id FK→pattern ON DELETE CASCADE,
+             position, title, text, created_at, updated_at)
+             -- the ordered instructions; title is an optional section heading
 
 account(singleton_id INTEGER PK CHECK(=1), created_at, scrypt_n, scrypt_r, scrypt_p,
         passphrase_salt BLOB, passphrase_hash BLOB,
@@ -294,7 +298,9 @@ POST   /api/patterns/:id/file               raw PDF, ?filename=&pageCount=
 POST   /api/patterns/:id/file/:fileId/thumbnail
 GET    /api/patterns/:id/file/:fileId       inline PDF, private immutable cache
 GET    /api/patterns/:id/file/:fileId/thumbnail
-DELETE /api/patterns/:id/file
+DELETE /api/patterns/:id/file/:fileId
+POST/PUT/DELETE /api/patterns/:id/steps[/:stepId]
+POST   /api/patterns/:id/steps/:stepId/move  { direction: up | down }
 
 GET/POST        /api/notions
 GET/PUT/DELETE  /api/notions/:id
@@ -397,11 +403,12 @@ routes stay as an alias. One migration copies the existing rows ([v2-plan §3](v
 
 ### Owned pattern PDFs and print (v2, built 2026-11-14)
 
-A pattern can now **own** its PDF instead of linking to one. It is one row
+A pattern can now **own** its PDFs instead of linking to one. Each is a row
 (`pattern_file`), for the same reason photos are rows: the record is one database file to back up.
-The cap is **25 MB** — a full A0 pattern with instructions — and the accepted type is
-`application/pdf` only. Replacing a file deletes the old row and inserts a new one, so the file id
-changes and the `immutable` cache key can never serve stale bytes.
+A pattern may hold several — body and lining, A0 and tiled A4, instructions and pattern — and
+adding one leaves the others untouched. The cap is **25 MB each** — a full A0 pattern with
+instructions — and the accepted type is `application/pdf` only. Removing a file deletes that row;
+a new file always gets a new id, so the `immutable` cache key can never serve stale bytes.
 
 **The server does not parse or render PDFs.** Page count and the first-page thumbnail are read in
 the browser with `pdfjs-dist`, then sent as metadata (`?pageCount=`) and a 2 MB JPEG/PNG
@@ -414,6 +421,9 @@ to place one image per page.
 - `GET /api/patterns/:id/file/:fileId` is `Content-Disposition: inline`, `private`,
   `immutable`, so the native viewer opens it in a tab (iOS included).
 - The thumbnail is an optional second request; a PDF that cannot be previewed is still stored.
+- **Instructions** are their own ordered rows (`pattern_step`), not a blob of notes: an optional
+  title is a section heading, the text is the step, and moving a step swaps it with its neighbour
+  and renumbers the list. The detail screen reads them in order and edits them in place.
 - The label sheet reads `GET /api/locations` (distinct free-text locations with counts) and
   renders one QR per location at error-correction **H**, with a small centre mark (≈3% of the
   area, well inside H's 30% recovery). The QR carries an absolute `#/location/<name>` URL, so a
@@ -577,6 +587,7 @@ land at M5.
 | M7 | Ship | Dockerfile (multi-stage), compose, CI + GHCR publish workflows, deployment notes — **done** |
 | v2a | Pattern files + print | migration 8, owned PDF + thumbnail, `/api/locations`, QR labels, location screen, client-side tiled print — **done** |
 | v2b | Envelope scan | local Tesseract WASM in a Worker, envelope parser, review-before-save, view suggestions — **done** |
+| v2c | Multiple PDFs + instructions | migration 17/18: `pattern_file` becomes a list, `pattern_step` instructions, detail screens for patterns and projects — **done** |
 | v2 | Beyond v1 | The rest: shopping list, tag hygiene, photos on every record, costing, imports, the fabric role — scoped in `v2-plan.md` |
 
 Auth (M4) could land before M1's later parts; the plan keeps it early enough that nothing ships

@@ -11,10 +11,11 @@ import { formatStored } from '../units'
 import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
 import { preparePhoto, type PreparedPhoto } from '../photo'
+import { navigate } from '../router'
 import type { PaperSize } from '../tiling'
 import type { Notion, Photo, ProjectAllocations, ShortfallLine, ShoppingListItem, Thread, Fabric } from '../../shared/model'
 
-interface Project {
+export interface Project {
   id: string
   title: string
   status: string
@@ -69,7 +70,7 @@ const neededLabel = (kind: ShortfallLine['kind'], value: number | null, unit: Le
  * Allocation and the shortfall readout, applied the moment it changes — the one
  * piece of real domain logic, surfaced (docs/technical-design.md §8).
  */
-function AllocationEditor({ project, onChanged }: { project: Project; onChanged: () => void }) {
+export function AllocationEditor({ project, onChanged }: { project: Project; onChanged: () => void }) {
   const fabrics = useCollection<Fabric>('/api/fabrics')
   const threads = useCollection<Thread>('/api/threads')
   const notions = useCollection<Notion>('/api/notions')
@@ -294,7 +295,7 @@ const moneyLabel = (minor: number, currency: string): string => {
 }
 
 /** What the allocation cost, from the records' own cost_minor — per currency, never mixed. */
-function CostSummary({ project }: { project: Project }) {
+export function CostSummary({ project }: { project: Project }) {
   const [cost, setCost] = useState<ProjectCost | null>(null)
 
   useEffect(() => {
@@ -347,7 +348,7 @@ const KIND_ORDER: readonly ShoppingListItem['kind'][] = ['fabric', 'thread', 'no
  * text and printable on one page. Read-only — the allocation editor above it
  * does the changing.
  */
-function ShoppingList({ project }: { project: Project }) {
+export function ShoppingList({ project }: { project: Project }) {
   const [items, setItems] = useState<ShoppingListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -534,7 +535,7 @@ export function ProjectsScreen() {
       ) : (
         <div className="card">
           {items.map((project) => (
-            <button type="button" className="row" key={project.id} onClick={() => setSheet({ mode: 'edit', id: project.id })}>
+            <button type="button" className="row" key={project.id} onClick={() => navigate('projects', project.id)}>
               {project.photos[0] ? (
                 <img
                   className="swatch"

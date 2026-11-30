@@ -122,6 +122,16 @@ export const patternRequirementInputSchema = z.object({
   note: optionalText(300),
 })
 
+/** One instruction step: an optional section title and the step itself. */
+export const patternStepInputSchema = z.object({
+  title: optionalText(120),
+  text: z.string().trim().min(1).max(10_000),
+})
+
+export const patternStepMoveSchema = z.object({
+  direction: z.enum(['up', 'down']),
+})
+
 export const notionInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
   kind: nullable(z.enum(['button', 'zipper', 'interfacing', 'elastic', 'trim', 'other'])),

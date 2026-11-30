@@ -908,6 +908,12 @@ a.button {
   border-radius: var(--radius);
   background: var(--surface);
 }
+.file-card + .file-card {
+  margin-top: 0.5rem;
+}
+.pattern-file > .button {
+  margin-top: 0.5rem;
+}
 .file-thumb {
   flex: 0 0 auto;
   width: 84px;
@@ -1077,6 +1083,93 @@ a.button {
   margin: 0.1rem 0 0;
   font-size: 0.9375rem;
   overflow-wrap: anywhere;
+}
+
+/* ---------- pattern instructions ---------- */
+
+.instructions-editor,
+.instruction-steps {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.instruction-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.instruction-row {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.6rem;
+  background: var(--surface);
+}
+.instruction-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+.instruction-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  margin-right: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+.instruction-move {
+  display: flex;
+  gap: 0.25rem;
+}
+.instruction-add {
+  margin-top: 0.75rem;
+}
+.instruction-steps ol {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.instruction-steps li + li {
+  margin-top: 0.5rem;
+}
+.instruction-steps h4 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.instruction-steps p {
+  margin: 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- detail sections (views, instructions) ---------- */
+
+.detail-section {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.view-summary + .view-summary {
+  margin-top: 0.5rem;
+}
+.view-summary p {
+  margin: 0.15rem 0;
+}
+.view-summary ul {
+  margin: 0.15rem 0 0;
+  padding-left: 1.1rem;
+}
+.view-summary li {
+  margin: 0.1rem 0;
 }
 
 /* ---------- cuts ---------- */

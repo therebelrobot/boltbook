@@ -7,6 +7,8 @@ import type {
   PatternInput,
   PatternRequirement,
   PatternRequirementInput,
+  PatternStep,
+  PatternStepInput,
   PatternView,
   PatternViewInput,
   RequirementRole,
@@ -25,6 +27,8 @@ const PATTERN_COLUMNS = `id, name, brand, number, format, size_min, size_max, di
 const FILE_COLUMNS = `id, pattern_id, filename, content_type, page_count,
   LENGTH(pdf_bytes) AS byte_size, thumbnail_content_type, thumbnail_width_px,
   thumbnail_height_px, created_at, updated_at`
+
+const STEP_COLUMNS = `id, pattern_id, position, title, text, created_at, updated_at`
 
 const nullableText = (value: unknown): string | null => (value === null || value === undefined ? null : String(value))
 const nullableNumber = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value))
@@ -76,6 +80,18 @@ function toRequirement(row: Row): PatternRequirement {
   }
 }
 
+function toStep(row: Row): PatternStep {
+  return {
+    id: String(row.id),
+    patternId: String(row.pattern_id),
+    position: Number(row.position),
+    title: nullableText(row.title),
+    text: String(row.text),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  }
+}
+
 function toView(row: Row, requirements: PatternRequirement[]): PatternView {
   return {
     id: String(row.id),
@@ -87,7 +103,14 @@ function toView(row: Row, requirements: PatternRequirement[]): PatternView {
   }
 }
 
-function toPattern(row: Row, views: PatternView[], file: PatternFile | null, photos: Pattern['photos'], tags: string[]): Pattern {
+function toPattern(
+  row: Row,
+  views: PatternView[],
+  steps: PatternStep[],
+  files: PatternFile[],
+  photos: Pattern['photos'],
+  tags: string[],
+): Pattern {
   return {
     id: String(row.id),
     name: String(row.name),
@@ -104,7 +127,8 @@ function toPattern(row: Row, views: PatternView[], file: PatternFile | null, pho
     linkUrl: nullableText(row.link_url),
     notes: nullableText(row.notes),
     views,
-    file,
+    steps,
+    files,
     photos,
     tags,
     createdAt: String(row.created_at),
@@ -178,14 +202,43 @@ export class PatternRepository {
     return byPattern
   }
 
-  /** One query for every pattern's file metadata, keyed by pattern id. */
-  #filesByPatternId(patternIds: string[]): Map<string, PatternFile> {
-    const byPattern = new Map<string, PatternFile>()
+  /** One query for every pattern's file metadata, keyed by pattern id, oldest first. */
+  #filesByPatternId(patternIds: string[]): Map<string, PatternFile[]> {
+    const byPattern = new Map<string, PatternFile[]>()
     if (patternIds.length === 0) return byPattern
     const rows = this.database
-      .prepare(`SELECT ${FILE_COLUMNS} FROM pattern_file WHERE pattern_id IN (${placeholders(patternIds.length)})`)
+      .prepare(
+        `SELECT ${FILE_COLUMNS} FROM pattern_file
+          WHERE pattern_id IN (${placeholders(patternIds.length)})
+          ORDER BY created_at ASC, rowid ASC`,
+      )
       .all(...patternIds) as Row[]
-    for (const row of rows) byPattern.set(String(row.pattern_id), toFile(row))
+    for (const row of rows) {
+      const patternId = String(row.pattern_id)
+      const list = byPattern.get(patternId) ?? []
+      list.push(toFile(row))
+      byPattern.set(patternId, list)
+    }
+    return byPattern
+  }
+
+  /** One query for every pattern's ordered steps, keyed by pattern id. */
+  #stepsByPatternId(patternIds: string[]): Map<string, PatternStep[]> {
+    const byPattern = new Map<string, PatternStep[]>()
+    if (patternIds.length === 0) return byPattern
+    const rows = this.database
+      .prepare(
+        `SELECT ${STEP_COLUMNS} FROM pattern_step
+          WHERE pattern_id IN (${placeholders(patternIds.length)})
+          ORDER BY position ASC, rowid ASC`,
+      )
+      .all(...patternIds) as Row[]
+    for (const row of rows) {
+      const patternId = String(row.pattern_id)
+      const list = byPattern.get(patternId) ?? []
+      list.push(toStep(row))
+      byPattern.set(patternId, list)
+    }
     return byPattern
   }
 
@@ -221,6 +274,7 @@ export class PatternRepository {
       .all(...parameters) as Row[]
     const ids = rows.map((row) => String(row.id))
     const views = this.#viewsByPatternId(ids)
+    const steps = this.#stepsByPatternId(ids)
     const files = this.#filesByPatternId(ids)
     const photos = this.photos.listFor('pattern', ids)
     const tags = this.tags.namesFor('pattern', ids)
@@ -228,7 +282,8 @@ export class PatternRepository {
       toPattern(
         row,
         views.get(String(row.id)) ?? [],
-        files.get(String(row.id)) ?? null,
+        steps.get(String(row.id)) ?? [],
+        files.get(String(row.id)) ?? [],
         photos.get(String(row.id)) ?? [],
         tags.get(String(row.id)) ?? [],
       ),
@@ -241,7 +296,8 @@ export class PatternRepository {
     return toPattern(
       row,
       this.#viewsByPatternId([id]).get(id) ?? [],
-      this.#filesByPatternId([id]).get(id) ?? null,
+      this.#stepsByPatternId([id]).get(id) ?? [],
+      this.#filesByPatternId([id]).get(id) ?? [],
       this.photos.listFor('pattern', [id]).get(id) ?? [],
       this.tags.namesFor('pattern', [id]).get(id) ?? [],
     )
@@ -381,17 +437,17 @@ export class PatternRepository {
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
   }
 
-  // ---------- the owned PDF ----------
+  // ---------- the owned PDFs ----------
 
-  #file(patternId: string): PatternFile | null {
-    return this.#filesByPatternId([patternId]).get(patternId) ?? null
+  #file(patternId: string, fileId: string): PatternFile | null {
+    const rows = this.#filesByPatternId([patternId]).get(patternId) ?? []
+    return rows.find((file) => file.id === fileId) ?? null
   }
 
-  /** Replacing a file deletes the old row, so the id — and therefore the cache key — changes. */
+  /** Adding a file leaves the others alone; its id is a new cache key. */
   addFile(patternId: string, input: PatternFileInput, nowIso: string): PatternFile {
     this.#require(patternId)
     const id = randomUUID()
-    this.database.prepare('DELETE FROM pattern_file WHERE pattern_id = ?').run(patternId)
     this.database
       .prepare(
         `INSERT INTO pattern_file (id, pattern_id, filename, content_type, page_count, pdf_bytes, created_at, updated_at)
@@ -399,7 +455,7 @@ export class PatternRepository {
       )
       .run(id, patternId, input.filename, input.contentType, input.pageCount, input.bytes, nowIso, nowIso)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
-    return this.#file(patternId)!
+    return this.#file(patternId, id)!
   }
 
   setFileThumbnail(
@@ -408,8 +464,7 @@ export class PatternRepository {
     input: PatternThumbnailInput,
     nowIso: string,
   ): PatternFile {
-    const current = this.#file(patternId)
-    if (!current || current.id !== fileId) {
+    if (!this.#file(patternId, fileId)) {
       throw new RecordNotFoundError(`No file ${fileId} on pattern ${patternId}.`)
     }
     this.database
@@ -419,7 +474,7 @@ export class PatternRepository {
       )
       .run(input.contentType, input.bytes, input.widthPx, input.heightPx, nowIso, fileId)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
-    return this.#file(patternId)!
+    return this.#file(patternId, fileId)!
   }
 
   getFileBytes(patternId: string, fileId: string): { filename: string; contentType: string; bytes: Buffer } | null {
@@ -445,10 +500,74 @@ export class PatternRepository {
     }
   }
 
-  deleteFile(patternId: string, nowIso: string): void {
+  deleteFile(patternId: string, fileId: string, nowIso: string): void {
     this.#require(patternId)
-    const result = this.database.prepare('DELETE FROM pattern_file WHERE pattern_id = ?').run(patternId)
-    if (Number(result.changes) === 0) throw new RecordNotFoundError(`No file on pattern ${patternId}.`)
+    const result = this.database
+      .prepare('DELETE FROM pattern_file WHERE id = ? AND pattern_id = ?')
+      .run(fileId, patternId)
+    if (Number(result.changes) === 0) throw new RecordNotFoundError(`No file ${fileId} on pattern ${patternId}.`)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+  }
+
+  // ---------- instructions ----------
+
+  #requireStep(patternId: string, stepId: string): Row {
+    const row = this.database
+      .prepare('SELECT * FROM pattern_step WHERE id = ? AND pattern_id = ?')
+      .get(stepId, patternId) as Row | undefined
+    if (!row) throw new RecordNotFoundError(`No step ${stepId} on pattern ${patternId}.`)
+    return row
+  }
+
+  addStep(patternId: string, input: PatternStepInput, nowIso: string): PatternStep {
+    this.#require(patternId)
+    const next = this.database
+      .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM pattern_step WHERE pattern_id = ?')
+      .get(patternId) as Row
+    const id = randomUUID()
+    this.database
+      .prepare(
+        `INSERT INTO pattern_step (id, pattern_id, position, title, text, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, patternId, Number(next.next), input.title, input.text, nowIso, nowIso)
+    this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+    return toStep(this.#requireStep(patternId, id))
+  }
+
+  replaceStep(patternId: string, stepId: string, input: PatternStepInput, nowIso: string): PatternStep {
+    this.#requireStep(patternId, stepId)
+    this.database
+      .prepare('UPDATE pattern_step SET title = ?, text = ?, updated_at = ? WHERE id = ?')
+      .run(input.title, input.text, nowIso, stepId)
+    this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+    return toStep(this.#requireStep(patternId, stepId))
+  }
+
+  deleteStep(patternId: string, stepId: string, nowIso: string): void {
+    this.#requireStep(patternId, stepId)
+    this.database.prepare('DELETE FROM pattern_step WHERE id = ?').run(stepId)
+    this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+  }
+
+  /** Swap a step with its neighbour and renumber, so positions stay contiguous. */
+  moveStep(patternId: string, stepId: string, direction: 'up' | 'down', nowIso: string): PatternStep {
+    this.#requireStep(patternId, stepId)
+    const rows = this.database
+      .prepare('SELECT id FROM pattern_step WHERE pattern_id = ? ORDER BY position ASC, rowid ASC')
+      .all(patternId) as Row[]
+    const ordered = rows.map((row) => String(row.id))
+    const index = ordered.indexOf(stepId)
+    const target = direction === 'up' ? index - 1 : index + 1
+    if (index < 0 || target < 0 || target >= ordered.length) {
+      return toStep(this.#requireStep(patternId, stepId))
+    }
+    const moved = ordered[target]!
+    ordered[target] = ordered[index]!
+    ordered[index] = moved
+    const update = this.database.prepare('UPDATE pattern_step SET position = ?, updated_at = ? WHERE id = ?')
+    ordered.forEach((id, position) => update.run(position, nowIso, id))
+    this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+    return toStep(this.#requireStep(patternId, stepId))
   }
 }

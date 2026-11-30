@@ -101,8 +101,8 @@ export async function uploadPatternThumbnail(
   return (await response.json()) as PatternFile
 }
 
-export const deletePatternFile = (patternId: string) =>
-  api<{ ok: true }>(`/api/patterns/${patternId}/file`, { method: 'DELETE' })
+export const deletePatternFile = (patternId: string, fileId: string) =>
+  api<{ ok: true }>(`/api/patterns/${patternId}/file/${fileId}`, { method: 'DELETE' })
 
 export const patternFileUrl = (patternId: string, fileId: string): string =>
   `/api/patterns/${patternId}/file/${fileId}`

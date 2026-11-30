@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { MIGRATIONS } from '../server/database'
 import { freshApp, json, readJson, type Client } from './helpers'
 
 interface PatternFile {
@@ -15,7 +17,7 @@ interface PatternFile {
 interface Pattern {
   id: string
   name: string
-  file: PatternFile | null
+  files: PatternFile[]
 }
 
 const PDF_BYTES = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n')
@@ -53,10 +55,39 @@ test('upload a pattern PDF and read it back', async () => {
   assert.equal(file.thumbnail, null)
 
   const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
-  assert.equal(reloaded.file?.id, file.id)
-  assert.equal(reloaded.file?.pageCount, 12)
+  assert.equal(reloaded.files.length, 1)
+  assert.equal(reloaded.files[0]?.id, file.id)
+  assert.equal(reloaded.files[0]?.pageCount, 12)
   // The list carries metadata, never the bytes.
   assert.equal(JSON.stringify(reloaded).includes('%PDF'), false)
+})
+
+test('a pattern can hold several PDFs, and adding one leaves the others alone', async () => {
+  const app = await freshApp()
+  const pattern = await makePattern(app)
+
+  const first = await readJson<PatternFile>(await uploadFile(app, pattern.id, PDF_BYTES, '?pageCount=12&filename=body.pdf'))
+  const secondBytes = Buffer.from('%PDF-1.7\n% the lining\n%%EOF\n')
+  const second = await readJson<PatternFile>(
+    await uploadFile(app, pattern.id, secondBytes, '?pageCount=4&filename=lining.pdf'),
+  )
+
+  assert.notEqual(second.id, first.id)
+  const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    reloaded.files.map((file) => file.filename),
+    ['body.pdf', 'lining.pdf'],
+  )
+
+  // Both still come back byte-for-byte.
+  assert.deepEqual(
+    Buffer.from(await (await app.request(`/api/patterns/${pattern.id}/file/${first.id}`)).arrayBuffer()),
+    PDF_BYTES,
+  )
+  assert.deepEqual(
+    Buffer.from(await (await app.request(`/api/patterns/${pattern.id}/file/${second.id}`)).arrayBuffer()),
+    secondBytes,
+  )
 })
 
 test('the PDF comes back byte-for-byte, inline, with an immutable private cache', async () => {
@@ -90,22 +121,21 @@ test('a thumbnail is stored and served by file id', async () => {
   assert.deepEqual(Buffer.from(await thumbnail.arrayBuffer()), THUMBNAIL_BYTES)
 })
 
-test('replacing the file changes its id, so the old URL never serves stale bytes', async () => {
+test('removing one file leaves the other, and its URL stops serving', async () => {
   const app = await freshApp()
   const pattern = await makePattern(app)
-  const first = await readJson<PatternFile>(await uploadFile(app, pattern.id))
-  await uploadThumbnail(app, pattern.id, first.id)
+  const first = await readJson<PatternFile>(await uploadFile(app, pattern.id, PDF_BYTES, '?filename=one.pdf'))
+  const second = await readJson<PatternFile>(await uploadFile(app, pattern.id, PDF_BYTES, '?filename=two.pdf'))
 
-  const replacement = Buffer.from('%PDF-1.7\n% a different pattern\n%%EOF\n')
-  const second = await readJson<PatternFile>(await uploadFile(app, pattern.id, replacement, '?pageCount=3'))
-
-  assert.notEqual(second.id, first.id)
-  assert.equal(second.pageCount, 3)
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${first.id}`, { method: 'DELETE' })).status, 200)
   assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${first.id}`)).status, 404)
-  assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${first.id}/thumbnail`)).status, 404)
 
-  const current = await app.request(`/api/patterns/${pattern.id}/file/${second.id}`)
-  assert.deepEqual(Buffer.from(await current.arrayBuffer()), replacement)
+  const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    reloaded.files.map((file) => file.id),
+    [second.id],
+  )
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${second.id}`)).status, 200)
 })
 
 test('the filename is a label, not a path', async () => {
@@ -165,17 +195,48 @@ test('a file is not served under another pattern', async () => {
   assert.equal((await app.request(`/api/patterns/${two.id}/file/${file.id}`)).status, 404)
 })
 
-test('delete the file, and deleting the pattern cascades', async () => {
+test('deleting the pattern cascades to every file', async () => {
   const app = await freshApp()
   const pattern = await makePattern(app)
-  const file = await readJson<PatternFile>(await uploadFile(app, pattern.id))
-
-  assert.equal((await app.request(`/api/patterns/${pattern.id}/file`, { method: 'DELETE' })).status, 200)
-  assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${file.id}`)).status, 404)
-  const reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
-  assert.equal(reloaded.file, null)
-
+  const first = await readJson<PatternFile>(await uploadFile(app, pattern.id))
   const second = await readJson<PatternFile>(await uploadFile(app, pattern.id))
+
   assert.equal((await app.request(`/api/patterns/${pattern.id}`, { method: 'DELETE' })).status, 200)
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${first.id}`)).status, 404)
   assert.equal((await app.request(`/api/patterns/${pattern.id}/file/${second.id}`)).status, 404)
+})
+
+test('the migration keeps a pattern’s existing PDF and lets it hold another', () => {
+  const database = new DatabaseSync(':memory:')
+  // The schema as it was before pattern files became a list, with one PDF in it.
+  for (let index = 0; index < 16; index += 1) database.exec(MIGRATIONS[index]!)
+  database
+    .prepare("INSERT INTO pattern (id, name, created_at, updated_at) VALUES ('p1', 'Archer', '2026-01-01', '2026-01-01')")
+    .run()
+  database
+    .prepare(
+      `INSERT INTO pattern_file (id, pattern_id, filename, content_type, page_count, pdf_bytes, created_at, updated_at)
+       VALUES ('f1', 'p1', 'Archer.pdf', 'application/pdf', 4, ?, '2026-01-01', '2026-01-01')`,
+    )
+    .run(new Uint8Array(PDF_BYTES))
+
+  for (let index = 16; index < MIGRATIONS.length; index += 1) database.exec(MIGRATIONS[index]!)
+
+  const kept = database.prepare('SELECT filename, page_count FROM pattern_file WHERE id = ?').get('f1') as
+    | { filename: string; page_count: number }
+    | undefined
+  assert.equal(kept?.filename, 'Archer.pdf')
+  assert.equal(kept?.page_count, 4)
+
+  // The constraint is gone: a second file on the same pattern is now allowed.
+  database
+    .prepare(
+      `INSERT INTO pattern_file (id, pattern_id, filename, content_type, page_count, pdf_bytes, created_at, updated_at)
+       VALUES ('f2', 'p1', 'Lining.pdf', 'application/pdf', 1, ?, '2026-01-02', '2026-01-02')`,
+    )
+    .run(new Uint8Array(PDF_BYTES))
+  const count = database.prepare('SELECT COUNT(*) AS count FROM pattern_file WHERE pattern_id = ?').get('p1') as {
+    count: number
+  }
+  assert.equal(count.count, 2)
 })
