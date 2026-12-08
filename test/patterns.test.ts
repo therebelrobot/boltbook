@@ -39,6 +39,35 @@ test('a pattern needs a name', async () => {
   assert.equal((await app.request('/api/patterns', json({ name: '' }))).status, 400)
 })
 
+test('a pattern link must be http(s) at write time, not filtered at the click', async () => {
+  const app = await freshApp()
+
+  const rejected = await app.request('/api/patterns', json({ name: 'Sneaky', linkUrl: 'javascript:alert(1)' }))
+  assert.equal(rejected.status, 400)
+  assert.equal((await readJson<unknown[]>(await app.request('/api/patterns'))).length, 0)
+
+  const stillRejected = await app.request('/api/patterns', json({ name: 'Sneaky', linkUrl: 'JAVASCRIPT:alert(1)' }))
+  assert.equal(stillRejected.status, 400)
+
+  const dataUrlRejected = await app.request('/api/patterns', json({ name: 'Sneaky', linkUrl: 'data:text/html,hi' }))
+  assert.equal(dataUrlRejected.status, 400)
+
+  const created = await readJson<{ id: string; linkUrl: string | null }>(
+    await app.request('/api/patterns', json({ name: 'Archer', linkUrl: 'https://example.com/archer' })),
+  )
+  assert.equal(created.linkUrl, 'https://example.com/archer')
+
+  const updateRejected = await app.request(`/api/patterns/${created.id}`, put({ name: 'Archer', linkUrl: 'javascript:alert(1)' }))
+  assert.equal(updateRejected.status, 400)
+  const unchanged = await readJson<{ linkUrl: string | null }>(await app.request(`/api/patterns/${created.id}`))
+  assert.equal(unchanged.linkUrl, 'https://example.com/archer')
+
+  const cleared = await app.request(`/api/patterns/${created.id}`, put({ name: 'Archer', linkUrl: null }))
+  assert.equal(cleared.status, 200)
+  const afterClear = await readJson<{ linkUrl: string | null }>(await app.request(`/api/patterns/${created.id}`))
+  assert.equal(afterClear.linkUrl, null)
+})
+
 test('an unknown format is refused', async () => {
   const app = await freshApp()
   assert.equal((await app.request('/api/patterns', json({ name: 'X', format: 'papyrus' }))).status, 400)

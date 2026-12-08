@@ -15,6 +15,12 @@ const optionalCost = nullable(z.number().int().min(0).max(1_000_000_000))
 const optionalCurrency = nullable(z.string().trim().length(3))
 const optionalDate = nullable(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'))
 
+const optionalHttpUrl = (label: string) =>
+  nullable(z.string().trim().max(1000)).refine(
+    (value) => value === null || /^https?:\/\//i.test(value),
+    `A ${label} must be an http(s) URL.`,
+  )
+
 /** A hex colour, validated by shape here and by the colour maths on the way in. */
 const hexColour = z
   .string()
@@ -70,10 +76,7 @@ export const fabricInputSchema = z.object({
   artist: optionalText(200),
   // Rendered as a link, so `javascript:` must be refused before it is stored,
   // not filtered at the click. http(s) only.
-  repurchaseUrl: nullable(z.string().trim().max(1000)).refine(
-    (value) => value === null || /^https?:\/\//i.test(value),
-    'A repurchase link must be an http(s) URL.',
-  ),
+  repurchaseUrl: optionalHttpUrl('repurchase link'),
   tags: tagList,
 })
 
@@ -103,7 +106,7 @@ export const patternInputSchema = z.object({
   source: optionalText(200),
   year: nullable(z.number().int().min(1800).max(2200)),
   triedAndTrue: z.boolean().default(false),
-  linkUrl: nullable(z.string().trim().max(1000)),
+  linkUrl: optionalHttpUrl('link'),
   notes: nullable(z.string().max(5000)),
   tags: tagList,
 })
