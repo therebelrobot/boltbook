@@ -301,7 +301,7 @@ export class ProjectRepository {
         .prepare(
           `SELECT a.${idColumn} AS id, COALESCE(SUM(a.${amountColumn}), 0) AS n
              FROM ${table} a JOIN project p ON p.id = a.project_id
-            WHERE p.status IN (${ACTIVE}) AND p.id <> ?
+            WHERE p.status IN (${ACTIVE}) AND p.consumed = 0 AND p.id <> ?
             GROUP BY a.${idColumn}`,
         )
         .all(excludeProjectId) as Row[]
