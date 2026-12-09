@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { fabricWithCut, freshApp, json, readJson, type Client } from './helpers'
+import { fabricWithCut, freshApp, json, put, readJson, type Client } from './helpers'
 import type { ShortfallLine } from '../shared/model'
 
 interface Project {
@@ -232,6 +232,45 @@ test('reaching done consumes the stash and stops reserving', async () => {
   const { lines } = await shortfallOf(app, next.id)
   assert.equal(lines[0]!.available, 500)
   assert.equal(lines[0]!.short, 500)
+})
+
+test('a consumed project moved back to active stops reserving its cloth', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app)
+  const first = await makeProject(app, { title: 'First' })
+  await app.request(
+    `/api/projects/${first.id}/allocations`,
+    allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }] }),
+  )
+
+  const finished = await app.request(`/api/projects/${first.id}`, put({ title: 'First', status: 'done' }))
+  assert.equal((await readJson<Project>(finished)).consumed, true)
+
+  const reactivated = await app.request(`/api/projects/${first.id}`, put({ title: 'First', status: 'planned' }))
+  const reactivatedProject = await readJson<Project>(reactivated)
+  assert.equal(reactivatedProject.status, 'planned')
+  assert.equal(reactivatedProject.consumed, true)
+
+  const after = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(after.cuts[0]!.lengthMm, 500)
+
+  const own = await shortfallOf(app, first.id)
+  assert.equal(own.lines[0]!.needed, 1500)
+  assert.equal(own.lines[0]!.available, 500)
+
+  const next = await makeProject(app, { title: 'Next' })
+  await app.request(
+    `/api/projects/${next.id}/allocations`,
+    allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1000 }] }),
+  )
+  const { lines } = await shortfallOf(app, next.id)
+  assert.equal(lines[0]!.available, 500)
+  assert.equal(lines[0]!.short, 500)
+
+  const { items } = await readJson<{ items: Array<{ amount: number }> }>(
+    await app.request(`/api/projects/${next.id}/shopping-list`),
+  )
+  assert.deepEqual(items.map((item) => item.amount), [500])
 })
 
 test('allocating to a project created as done consumes the stash once', async () => {
