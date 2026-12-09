@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { MIGRATIONS } from '../server/database'
 import { freshApp, json, readJson, type Client } from './helpers'
 
 interface Tag {
@@ -217,4 +219,69 @@ test('merging into a missing tag is a 404, and the source survives', async () =>
   const response = await app.request(`/api/tags/${tag!.id}/merge`, json({ into: 'ghost' }))
   assert.equal(response.status, 404)
   assert.equal((await readJson<Tag[]>(await app.request('/api/tags'))).length, 1)
+})
+
+test('deleting a record unlinks its tags and leaves the other records alone', async () => {
+  const app = await freshApp()
+  const kept = await readJson<Tagged>(await app.request('/api/fabrics', json({ name: 'Kept', tags: ['shared'] })))
+  const cases = [
+    ['/api/fabrics', { name: 'Gone fabric' }],
+    ['/api/patterns', { name: 'Gone pattern' }],
+    ['/api/threads', { name: 'Gone thread' }],
+    ['/api/tools', { name: 'Gone tool' }],
+    ['/api/notions', { name: 'Gone notion' }],
+    ['/api/projects', { title: 'Gone project' }],
+  ] as const
+  const records: Array<{ path: string; id: string }> = []
+  for (const [path, body] of cases) {
+    const record = await readJson<{ id: string }>(await app.request(path, json({ ...body, tags: ['shared'] })))
+    records.push({ path, id: record.id })
+  }
+  let expected = records.length + 1
+  for (const { path, id } of records) {
+    const before = await readJson<Tag[]>(await app.request('/api/tags'))
+    assert.equal(before.find((tag) => tag.name === 'shared')!.usageCount, expected)
+    const deleted = await app.request(`${path}/${id}`, { method: 'DELETE' })
+    assert.equal(deleted.status, 200)
+    expected -= 1
+    const after = await readJson<Tag[]>(await app.request('/api/tags'))
+    assert.equal(after.find((tag) => tag.name === 'shared')!.usageCount, expected)
+  }
+
+  const filtered = await readJson<Tagged[]>(await app.request('/api/fabrics?tag=shared'))
+  assert.deepEqual(filtered.map((fabric) => fabric.id), [kept.id])
+  const hits = await readJson<Array<{ id: string }>>(await app.request('/api/search?q=shared'))
+  assert.deepEqual(hits.map((hit) => hit.id), [kept.id])
+})
+
+test('a tag whose last record was deleted is reported unused', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<Tagged>(await app.request('/api/fabrics', json({ name: 'Linen', tags: ['linen'] })))
+  assert.equal((await readJson<Tag[]>(await app.request('/api/tags')))[0]!.usageCount, 1)
+
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}`, { method: 'DELETE' })).status, 200)
+  const tags = await readJson<Tag[]>(await app.request('/api/tags'))
+  assert.equal(tags.length, 1)
+  assert.equal(tags[0]!.name, 'linen')
+  assert.equal(tags[0]!.usageCount, 0)
+})
+
+test('tag links orphaned by earlier deletes are cleaned up on upgrade', () => {
+  const database = new DatabaseSync(':memory:')
+  for (let index = 0; index < 7; index += 1) database.exec(MIGRATIONS[index]!)
+  database.prepare("INSERT INTO tag (id, name, created_at) VALUES ('t1', 'linen', '2026-01-01')").run()
+  database
+    .prepare("INSERT INTO fabric (id, name, created_at, updated_at) VALUES ('f1', 'Kept', '2026-01-01', '2026-01-01')")
+    .run()
+  database
+    .prepare(
+      `INSERT INTO tag_link (tag_id, entity_type, entity_id) VALUES
+         ('t1', 'fabric', 'f1'), ('t1', 'fabric', 'gone'), ('t1', 'pattern', 'gone')`,
+    )
+    .run()
+
+  for (let index = 7; index < MIGRATIONS.length; index += 1) database.exec(MIGRATIONS[index]!)
+
+  const rows = database.prepare('SELECT entity_id FROM tag_link').all() as Array<{ entity_id: string }>
+  assert.deepEqual(rows.map((row) => row.entity_id), ['f1'])
 })
