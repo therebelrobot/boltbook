@@ -97,6 +97,41 @@ function isBlockedIpv4(address: string): boolean {
   return false
 }
 
+/** Expand an IPv6 address into its eight 16-bit groups, or null if malformed. */
+function expandIpv6(address: string): number[] | null {
+  const halves = address.split('::')
+  if (halves.length > 2) return null
+  const parse = (part: string): number[] | null => {
+    if (part === '') return []
+    const groups = part.split(':').map((hextet) => Number.parseInt(hextet, 16))
+    if (groups.some((group) => !Number.isFinite(group) || group < 0 || group > 0xffff)) return null
+    return groups
+  }
+  const head = parse(halves[0] ?? '')
+  const tail = halves.length === 2 ? parse(halves[1] ?? '') : []
+  if (!head || !tail) return null
+  if (halves.length === 1) return head.length === 8 ? head : null
+  const missing = 8 - head.length - tail.length
+  if (missing < 1) return null
+  return [...head, ...new Array<number>(missing).fill(0), ...tail]
+}
+
+/**
+ * The v4 address carried by an IPv4-mapped (`::ffff:a.b.c.d`) or IPv4-compatible
+ * (`::a.b.c.d`) address, in dotted form. The URL parser rewrites the dotted
+ * spelling to hex groups before the guard sees it, so the hextets have to be
+ * read as well as the literal dotted form.
+ */
+function embeddedIpv4(address: string): string | null {
+  const groups = expandIpv6(address)
+  if (!groups) return null
+  const mapped = groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff
+  const compatible = groups.slice(0, 6).every((group) => group === 0)
+  if (!mapped && !compatible) return null
+  const [high, low] = groups.slice(6) as [number, number]
+  return `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`
+}
+
 function isBlockedIpv6(address: string): boolean {
   const normalised = address.toLowerCase().split('%')[0]!
   if (normalised === '::' || normalised === '::1') return true // unspecified, loopback
@@ -104,9 +139,12 @@ function isBlockedIpv6(address: string): boolean {
   if (/^f[cd]/.test(normalised)) return true // unique local (fc00::/7)
   if (normalised.startsWith('ff')) return true // multicast
   // IPv4-mapped and IPv4-compatible addresses hide a v4 address in v6 clothing.
-  const mapped = normalised.match(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
-  if (mapped) return isBlockedIpv4(mapped.slice(1).join('.'))
-  return false
+  const dotted = normalised.match(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/)
+  if (dotted) return isBlockedIpv4(dotted.slice(1).join('.'))
+  // `new URL()` normalises `::ffff:127.0.0.1` to `::ffff:7f00:1` before the
+  // parseFetchableUrl result reaches this guard, so check the hextets too.
+  const embedded = embeddedIpv4(normalised)
+  return embedded !== null && isBlockedIpv4(embedded)
 }
 
 /** The parts of a URL this app will fetch, checked before anything is resolved. */

@@ -59,15 +59,51 @@ test('private, loopback and other reserved addresses are refused', () => {
     'fd12:3456::1',
     'ff02::1',
     '::ffff:127.0.0.1',
+    // The URL parser rewrites the dotted spelling into hex groups.
+    '::ffff:7f00:1',
+    '::ffff:0a00:0001',
+    '::ffff:c0a8:1',
+    '::7f00:1',
   ]) {
     assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
   }
 })
 
 test('public addresses are allowed', () => {
-  for (const address of ['93.184.216.34', '8.8.8.8', '1.1.1.1', '2606:2800:220:1:248:1893:25c8:1946']) {
+  for (const address of [
+    '93.184.216.34',
+    '8.8.8.8',
+    '1.1.1.1',
+    '2606:2800:220:1:248:1893:25c8:1946',
+    '::ffff:808:808',
+  ]) {
     assert.equal(isBlockedAddress(address), false, `${address} should be allowed`)
   }
+})
+
+test('a dotted IPv4-mapped URL is refused after the URL parser normalises it', async () => {
+  const raw = 'https://[::ffff:127.0.0.1]/secret'
+  const url = parseFetchableUrl(raw)
+  assert.equal(url.hostname, '::ffff:7f00:1')
+  await assert.rejects(() => resolvePublicAddress(url, resolver(url.hostname)), /points inside this network/)
+
+  const { requester, seen } = requesterReturning({})
+  await assert.rejects(() => fetchPage(raw, { resolver: resolver(url.hostname), requester }), /points inside this network/)
+  assert.equal(seen.length, 0, 'no request may reach the loopback address')
+})
+
+test('a redirect to a dotted IPv4-mapped address is refused on the redirect hop', async () => {
+  const redirectResolver: Resolver = async (hostname) => (hostname === 'example.com' ? [PUBLIC] : ['::ffff:7f00:1'])
+  const toMapped = async (options: FetchRequestOptions): Promise<FetchResponse> => ({
+    status: 302,
+    headers: { location: 'https://[::ffff:127.0.0.1]/secret' },
+    body: Buffer.alloc(0),
+    url: options.url,
+  })
+  await assert.rejects(
+    () => fetchPage('https://example.com/pattern', { resolver: redirectResolver, requester: toMapped }),
+    /points inside this network/,
+  )
 })
 
 test('only https, with no credentials and no odd ports', () => {
