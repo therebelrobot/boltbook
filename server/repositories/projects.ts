@@ -194,7 +194,7 @@ export class ProjectRepository {
   }
 
   setAllocations(id: string, allocations: ProjectAllocations, nowIso: string): Project {
-    this.#require(id)
+    const existing = this.#require(id)
     // The tables key on (project, target), so a repeated target is a 400 with a
     // sentence rather than a constraint error swallowed as a 500. A person taps
     // "Add" twice; the second tap should be told, not crash.
@@ -205,6 +205,7 @@ export class ProjectRepository {
     for (const allocation of allocations.threads) this.#assertExists('thread', allocation.threadId)
     for (const allocation of allocations.notions) this.#assertExists('notion', allocation.notionId)
 
+    const consumeOnAllocating = existing.status === 'done' && !existing.consumed
     this.database.exec('BEGIN')
     try {
       this.database.prepare('DELETE FROM project_cut WHERE project_id = ?').run(id)
@@ -223,6 +224,7 @@ export class ProjectRepository {
       )
       for (const allocation of allocations.notions) insertNotion.run(id, allocation.notionId, allocation.quantityUsed)
       this.database.prepare('UPDATE project SET updated_at = ? WHERE id = ?').run(nowIso, id)
+      if (consumeOnAllocating) this.#consume(id, nowIso)
       this.database.exec('COMMIT')
     } catch (error) {
       this.database.exec('ROLLBACK')

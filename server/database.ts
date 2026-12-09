@@ -600,6 +600,35 @@ export const MIGRATIONS: string[] = [
       updated_at TEXT NOT NULL
     );
     CREATE INDEX pattern_step_pattern_idx ON pattern_step(pattern_id, position);`,
+
+    // Tags name their record by (entity_type, entity_id), which no foreign key
+    // can cascade. Drop links left by earlier deletes, then keep every future
+    // delete honest: a tag's usage count must not include a record that is gone.
+    `DELETE FROM tag_link WHERE
+         (entity_type = 'fabric'  AND NOT EXISTS (SELECT 1 FROM fabric  WHERE id = tag_link.entity_id))
+      OR (entity_type = 'pattern' AND NOT EXISTS (SELECT 1 FROM pattern WHERE id = tag_link.entity_id))
+      OR (entity_type = 'thread'  AND NOT EXISTS (SELECT 1 FROM thread  WHERE id = tag_link.entity_id))
+      OR (entity_type = 'tool'    AND NOT EXISTS (SELECT 1 FROM tool    WHERE id = tag_link.entity_id))
+      OR (entity_type = 'notion'  AND NOT EXISTS (SELECT 1 FROM notion  WHERE id = tag_link.entity_id))
+      OR (entity_type = 'project' AND NOT EXISTS (SELECT 1 FROM project WHERE id = tag_link.entity_id));
+     CREATE TRIGGER fabric_tag_links_after_delete AFTER DELETE ON fabric BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'fabric' AND entity_id = OLD.id;
+     END;
+     CREATE TRIGGER pattern_tag_links_after_delete AFTER DELETE ON pattern BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'pattern' AND entity_id = OLD.id;
+     END;
+     CREATE TRIGGER thread_tag_links_after_delete AFTER DELETE ON thread BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'thread' AND entity_id = OLD.id;
+     END;
+     CREATE TRIGGER tool_tag_links_after_delete AFTER DELETE ON tool BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'tool' AND entity_id = OLD.id;
+     END;
+     CREATE TRIGGER notion_tag_links_after_delete AFTER DELETE ON notion BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'notion' AND entity_id = OLD.id;
+     END;
+     CREATE TRIGGER project_tag_links_after_delete AFTER DELETE ON project BEGIN
+       DELETE FROM tag_link WHERE entity_type = 'project' AND entity_id = OLD.id;
+     END;`,
 ]
 
 export type Database = DatabaseSync

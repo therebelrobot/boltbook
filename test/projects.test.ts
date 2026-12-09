@@ -273,6 +273,56 @@ test('a consumed project moved back to active stops reserving its cloth', async 
   assert.deepEqual(items.map((item) => item.amount), [500])
 })
 
+test('allocating to a project created as done consumes the stash once', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const thread = await readJson<{ id: string; lengthM: number }>(await app.request('/api/threads', json({ name: 'Mara 120', lengthM: 100 })))
+  const notion = await readJson<{ id: string; quantity: number }>(await app.request('/api/notions', json({ name: 'Buttons', kind: 'button', quantity: 6 })))
+  const project = await makeProject(app, { title: 'Already-finished shirt', status: 'done' })
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }],
+      threads: [{ threadId: thread.id, lengthMUsed: 30 }],
+      notions: [{ notionId: notion.id, quantityUsed: 4 }],
+    }),
+  )
+
+  assert.equal((await readJson<Project>(await app.request(`/api/projects/${project.id}`))).consumed, true)
+  const cut = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(cut.cuts[0]!.lengthMm, 500)
+  assert.equal((await readJson<{ lengthM: number }>(await app.request(`/api/threads/${thread.id}`))).lengthM, 70)
+  assert.equal((await readJson<{ quantity: number }>(await app.request(`/api/notions/${notion.id}`))).quantity, 2)
+
+  await app.request(`/api/projects/${project.id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Already-finished shirt', status: 'done' }),
+  })
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }] }),
+  )
+  const again = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(again.cuts[0]!.lengthMm, 500)
+})
+
+test('a done project saved before allocating still consumes when allocations arrive', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const project = await makeProject(app, { title: 'Backfilled', status: 'done' })
+  await app.request(`/api/projects/${project.id}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'Backfilled', status: 'done' }),
+  })
+  await app.request(`/api/projects/${project.id}/allocations`, allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }] }))
+  const cut = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(cut.cuts[0]!.lengthMm, 500)
+  assert.equal((await readJson<Project>(await app.request(`/api/projects/${project.id}`))).consumed, true)
+})
+
 test('deleting a project removes its allocations', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app)
