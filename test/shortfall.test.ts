@@ -73,3 +73,37 @@ test('a wide-enough fabric is not flagged', () => {
   )
   assert.equal(lines[0]!.tooNarrow, false)
 })
+
+test('each fabric is measured against the width requirement for its role', () => {
+  const lines = computeShortfalls(
+    [
+      { kind: 'fabric', targetId: 'interfacing', amount: 1000 },
+      { kind: 'fabric', targetId: 'main', amount: 2000 },
+    ],
+    {
+      remaining: { [keyOf('fabric', 'interfacing')]: 3000, [keyOf('fabric', 'main')]: 3000 },
+      reserved: {},
+      widthMm: { [keyOf('fabric', 'interfacing')]: 1000, [keyOf('fabric', 'main')]: 1400 },
+      fabricRole: { [keyOf('fabric', 'interfacing')]: 'interfacing', [keyOf('fabric', 'main')]: 'garment' },
+      requiredWidthMm: 1500,
+      requiredWidthByRole: { interfacing: 900, garment: 1500 },
+    },
+  )
+  assert.equal(lines[0]!.tooNarrow, false)
+  assert.equal(lines[1]!.tooNarrow, true)
+})
+
+test('a role with no width of its own falls back to the view requirement', () => {
+  const lines = computeShortfalls(
+    [{ kind: 'fabric', targetId: 'lining', amount: 1000 }],
+    {
+      remaining: { [keyOf('fabric', 'lining')]: 3000 },
+      reserved: {},
+      widthMm: { [keyOf('fabric', 'lining')]: 1000 },
+      fabricRole: { [keyOf('fabric', 'lining')]: 'lining' },
+      requiredWidthMm: 1400,
+      requiredWidthByRole: { garment: 1400 },
+    },
+  )
+  assert.equal(lines[0]!.tooNarrow, true)
+})

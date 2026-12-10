@@ -323,6 +323,7 @@ export class ProjectRepository {
 
     const remaining: Record<string, number | null> = {}
     const widthMm: Record<string, number | null> = {}
+    const fabricRole: Record<string, string | null> = {}
     const unwashed: Record<string, boolean> = {}
 
     // The claim is against a cut, so what is "left" is that cut's remaining —
@@ -331,16 +332,19 @@ export class ProjectRepository {
     if (cutIds.length > 0) {
       const rows = this.database
         .prepare(
-          `SELECT c.id AS id, c.length_mm AS length_mm, c.washed_on AS washed_on, f.width_mm AS width_mm
+          `SELECT c.id AS id, c.length_mm AS length_mm, c.washed_on AS washed_on,
+                  f.width_mm AS width_mm, f.role AS role
              FROM fabric_cut c JOIN fabric f ON f.id = c.fabric_id
             WHERE c.id IN (${placeholders(cutIds.length)})`,
         )
         .all(...cutIds) as Row[]
       for (const row of rows) {
-        remaining[keyOf('fabric', String(row.id))] = nullableNumber(row.length_mm)
-        widthMm[keyOf('fabric', String(row.id))] = nullableNumber(row.width_mm)
+        const key = keyOf('fabric', String(row.id))
+        remaining[key] = nullableNumber(row.length_mm)
+        widthMm[key] = nullableNumber(row.width_mm)
+        fabricRole[key] = nullableText(row.role)
         // No wash recorded: the remaining length is a pre-wash figure.
-        unwashed[keyOf('fabric', String(row.id))] = nullableText(row.washed_on) === null
+        unwashed[key] = nullableText(row.washed_on) === null
       }
     }
 
@@ -360,26 +364,41 @@ export class ProjectRepository {
       for (const row of rows) remaining[keyOf('notion', String(row.id))] = nullableNumber(row.quantity)
     }
 
+    const widths = this.#requiredWidths(project.patternViewId)
     return computeShortfalls(claims, {
       remaining,
       reserved: this.#reserved(projectId),
       widthMm,
+      fabricRole,
+      requiredWidthMm: widths.fallback,
+      requiredWidthByRole: widths.byRole,
       unwashed,
-      requiredWidthMm: this.#requiredFabricWidth(project.patternViewId),
     })
   }
 
-  /** The view's fabric width requirement, main role first. */
-  #requiredFabricWidth(viewId: string | null): number | null {
-    if (!viewId) return null
-    const row = this.database
+  /**
+   * The view's fabric width requirements, by role. One vocabulary is shared
+   * with `fabric.role` (v2 §22), so a lining is measured against the lining
+   * requirement and the main cloth against the garment one. The first
+   * requirement found — garment first — is the fallback for a role that does
+   * not state a width, which keeps single-requirement views as they were.
+   */
+  #requiredWidths(viewId: string | null): { fallback: number | null; byRole: Record<string, number> } {
+    if (!viewId) return { fallback: null, byRole: {} }
+    const rows = this.database
       .prepare(
-        `SELECT fabric_width_mm FROM pattern_requirement
+        `SELECT role, fabric_width_mm FROM pattern_requirement
           WHERE pattern_view_id = ? AND fabric_width_mm IS NOT NULL
-          ORDER BY CASE role WHEN 'garment' THEN 0 ELSE 1 END, rowid ASC LIMIT 1`,
+          ORDER BY CASE role WHEN 'garment' THEN 0 ELSE 1 END, rowid ASC`,
       )
-      .get(viewId) as Row | undefined
-    return row ? nullableNumber(row.fabric_width_mm) : null
+      .all(viewId) as Row[]
+    const byRole: Record<string, number> = {}
+    for (const row of rows) {
+      const role = String(row.role)
+      if (!(role in byRole)) byRole[role] = Number(row.fabric_width_mm)
+    }
+    const first = rows[0]
+    return { fallback: first ? nullableNumber(first.fabric_width_mm) : null, byRole }
   }
 
   /**
