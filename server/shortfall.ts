@@ -23,8 +23,12 @@ export interface ShortfallContext {
   reserved: Record<string, number | undefined>
   /** Fabric widths in millimetres, same keys (fabric only). */
   widthMm?: Record<string, number | null | undefined>
-  /** The pattern view's required fabric width, if it states one. */
+  /** Fabric roles, same keys (fabric only) — a width requirement belongs to a role. */
+  fabricRole?: Record<string, string | null | undefined>
+  /** The pattern view's required fabric width, if it states one. The fallback. */
   requiredWidthMm?: number | null
+  /** Required fabric width in millimetres per role, when the view states one. */
+  requiredWidthByRole?: Record<string, number | null | undefined>
   /** Fabric cuts with no wash recorded, same keys — a warning, not a shortfall. */
   unwashed?: Record<string, boolean | undefined>
 }
@@ -45,9 +49,17 @@ export function computeShortfalls(claims: AllocationClaim[], context: ShortfallC
     const short = needed === null ? 0 : Math.max(0, needed - available)
 
     let tooNarrow = false
-    if (claim.kind === 'fabric' && context.requiredWidthMm !== null && context.requiredWidthMm !== undefined) {
-      const width = context.widthMm?.[keyOf(claim.kind, claim.targetId)]
-      if (width !== null && width !== undefined && width < context.requiredWidthMm) tooNarrow = true
+    if (claim.kind === 'fabric') {
+      const key = keyOf(claim.kind, claim.targetId)
+      const role = context.fabricRole?.[key]
+      const roleWidth = role ? context.requiredWidthByRole?.[role] : undefined
+      // A lining or interfacing is held to its own requirement, not the
+      // garment's. Views with one requirement still use the fallback.
+      const requiredWidth = roleWidth ?? context.requiredWidthMm
+      if (requiredWidth !== null && requiredWidth !== undefined) {
+        const width = context.widthMm?.[key]
+        if (width !== null && width !== undefined && width < requiredWidth) tooNarrow = true
+      }
     }
 
     return {

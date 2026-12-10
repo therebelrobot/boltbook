@@ -341,3 +341,37 @@ test('filters narrow by status', async () => {
   const sewing = await readJson<Project[]>(await app.request('/api/projects?status=sewing'))
   assert.deepEqual(sewing.map((p) => p.title), ['B'])
 })
+
+test('a lining or interfacing is checked against its own width requirement', async () => {
+  const app = await freshApp()
+  const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Coat' })))
+  const view = await readJson<{ id: string }>(await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })))
+  await app.request(
+    `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
+    json({ role: 'garment', lengthMm: 3000, fabricWidthMm: 1500 }),
+  )
+  await app.request(
+    `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
+    json({ role: 'interfacing', lengthMm: 1000, fabricWidthMm: 900 }),
+  )
+
+  const interfacing = await makeFabric(app, { name: 'Fusible', role: 'interfacing', widthMm: 1000 }, { lengthMm: 5000 })
+  const main = await makeFabric(app, { name: 'Wool', widthMm: 1400 }, { lengthMm: 5000 })
+  const project = await makeProject(app, { patternViewId: view.id })
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [
+        { cutId: interfacing.cutId, lengthMmUsed: 1000 },
+        { cutId: main.cutId, lengthMmUsed: 3000 },
+      ],
+    }),
+  )
+
+  const { lines } = await shortfallOf(app, project.id)
+  assert.equal(lines.length, 2)
+  assert.equal(lines[0]!.targetId, interfacing.cutId)
+  assert.equal(lines[0]!.tooNarrow, false)
+  assert.equal(lines[1]!.targetId, main.cutId)
+  assert.equal(lines[1]!.tooNarrow, true)
+})
