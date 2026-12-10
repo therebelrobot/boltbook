@@ -222,10 +222,33 @@ test('the reply is read leniently, and a missing field is simply empty', () => {
 test('the endpoint URL is built once, whichever form the base URL takes', () => {
   assert.equal(completionsUrl('http://127.0.0.1:11434'), 'http://127.0.0.1:11434/v1/chat/completions')
   assert.equal(completionsUrl('http://127.0.0.1:11434/'), 'http://127.0.0.1:11434/v1/chat/completions')
+  assert.equal(completionsUrl('https://api.openai.com/v1'), 'https://api.openai.com/v1/chat/completions')
+  assert.equal(completionsUrl('https://openrouter.ai/api/v1/'), 'https://openrouter.ai/api/v1/chat/completions')
   assert.equal(
     completionsUrl('https://example.com/v1/chat/completions'),
     'https://example.com/v1/chat/completions',
   )
+})
+
+test('a base URL that already carries /v1 is not given a second version path', async () => {
+  const stub = await startStub({ reply: { choices: [{ message: { content: JSON.stringify({ steps: [] }) } }] } })
+  try {
+    const database = openDatabase(':memory:')
+    writeSetting(database, 'ai.enabled', 'true')
+    writeSetting(database, 'ai.base_url', `http://127.0.0.1:${stub.port}/v1`)
+    writeSetting(database, 'ai.model', 'a-local-model')
+    const environment = { BOLTBOOK_AI_KEY: 'test-key' } as NodeJS.ProcessEnv
+
+    await suggestFromModel(database, { text: 'a pattern' }, { environment })
+    await suggestStepsFromModel(database, { text: 'cut two pieces' }, { environment })
+
+    assert.deepEqual(
+      stub.calls!.map((call) => call.url),
+      ['/v1/chat/completions', '/v1/chat/completions'],
+    )
+  } finally {
+    await stopStub(stub.server)
+  }
 })
 
 test('a model with nothing to say is an error, not a record', async () => {
