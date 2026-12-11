@@ -85,6 +85,11 @@ const TOMBSTONE_TYPES: Record<string, string> = {
 /** Tables whose rows are links rather than records: the union rule applies. */
 const LINK_TABLES = new Set(['tag_link', 'project_cut', 'project_thread', 'project_notion'])
 
+/** The record table behind each polymorphic tag target, so a merge can tell whether it is still here. */
+const TABLE_FOR_ENTITY_TYPE: Record<string, string> = Object.fromEntries(
+  Object.entries(TOMBSTONE_TYPES).map(([table, entityType]) => [entityType, table]),
+)
+
 export interface ImportResult {
   tables: Record<string, number>
   photoCount: number
@@ -300,8 +305,19 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         }
         if (mode === 'merge' && table === 'tag_link') {
           const mapped = localTagIdByExportId.get(String(row.tag_id))
-          if (mapped) insert(table, { ...row, tag_id: mapped })
-          written += 1
+          // A tag link has no foreign key to the record it names, so the tombstone
+          // check above cannot see it. Without this, a merge would re-link a
+          // record deleted here: the record stays gone but the tag reads as used.
+          const targetTable = TABLE_FOR_ENTITY_TYPE[String(row.entity_type)]
+          const targetId = String(row.entity_id ?? '')
+          const targetExists =
+            targetTable !== undefined &&
+            targetId !== '' &&
+            database.prepare(`SELECT 1 AS present FROM ${targetTable} WHERE id = ?`).get(targetId) !== undefined
+          if (mapped && targetExists) {
+            insert(table, { ...row, tag_id: mapped })
+            written += 1
+          }
           continue
         }
         insert(table, row)
