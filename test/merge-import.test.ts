@@ -106,6 +106,42 @@ test('a record deleted here stays deleted, and so does its cut', async () => {
   assert.deepEqual(fabrics, [], 'the deleted record did not come back')
 })
 
+test('a merge does not re-link tags on records deleted here', async () => {
+  const app = await freshApp()
+  const tagged = async (path: string, body: Record<string, unknown>): Promise<string> =>
+    (await readJson<{ id: string }>(await app.request(path, json({ ...body, tags: ['shared'] })))).id
+
+  const ids = [
+    await tagged('/api/fabrics', { name: 'Linen' }),
+    await tagged('/api/patterns', { name: 'Shirt' }),
+    await tagged('/api/threads', { name: 'Thread' }),
+    await tagged('/api/tools', { name: 'Shears' }),
+    await tagged('/api/notions', { name: 'Buttons' }),
+    await tagged('/api/projects', { title: 'A project' }),
+  ]
+  const zip = await exportZip(app)
+
+  for (const [path, id] of [
+    ['fabrics', ids[0]],
+    ['patterns', ids[1]],
+    ['threads', ids[2]],
+    ['tools', ids[3]],
+    ['notions', ids[4]],
+    ['projects', ids[5]],
+  ] as const) {
+    assert.equal((await app.request(`/api/${path}/${id}`, { method: 'DELETE' })).status, 200)
+  }
+  const before = await readJson<Array<{ name: string; usageCount: number }>>(await app.request('/api/tags'))
+  assert.equal(before[0]!.usageCount, 0, 'deletion cleared every link')
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(await restore(app, zip, '?mode=merge'))
+  assert.ok(result.skipped >= ids.length, 'every deleted record was skipped')
+  assert.equal(result.imported.tag_link, 0, 'no links to deleted records were written')
+
+  const after = await readJson<Array<{ name: string; usageCount: number }>>(await app.request('/api/tags'))
+  assert.equal(after[0]!.usageCount, 0, 'the tag is still unused after the merge')
+})
+
 test('a photo and a pattern file travel through a merge', async () => {
   const source = await freshApp()
   const fabric = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))
