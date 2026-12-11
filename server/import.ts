@@ -82,6 +82,11 @@ const TOMBSTONE_TYPES: Record<string, string> = {
   project: 'project',
 }
 
+/** The record table behind each polymorphic tag target, so a merge can tell whether it is still here. */
+const TABLE_FOR_ENTITY_TYPE: Record<string, string> = Object.fromEntries(
+  Object.entries(TOMBSTONE_TYPES).map(([table, entityType]) => [entityType, table]),
+)
+
 /** Tables whose rows are links rather than records: the union rule applies. */
 const LINK_TABLES = new Set(['tag_link', 'project_cut', 'project_thread', 'project_notion'])
 
@@ -193,6 +198,20 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     }
     return false
   }
+
+  /**
+   * A photo names its parent by type and id, with no foreign key for `isSkipped`
+   * to follow, so a deleted record's photo needs this separate check or it comes
+   * back as an orphan row.
+   */
+  const isDeletedEntity = (entityType: unknown, entityId: unknown): boolean => {
+    const table = TABLE_FOR_ENTITY_TYPE[String(entityType)]
+    return table !== undefined && skippedIds.get(table)?.has(String(entityId)) === true
+  }
+
+  /** The main loop and every post-loop child section use the same tombstone rule. */
+  const skipChild = (table: string, row: Row): boolean =>
+    mode === 'merge' && (isSkipped(table, row) || isDeletedEntity(row.entity_type, row.entity_id))
 
   const recordKey = (table: string, row: Row): string => {
     const columns = columnsOf(table)
@@ -333,11 +352,10 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     if (!Array.isArray(tables.fabric_cut)) {
       const cutIdByFabric = new Map<string, string>()
       const fabricRows = Array.isArray(tables.fabric) ? tables.fabric! : []
+      let cutCount = 0
       for (const fabricRow of fabricRows) {
-        const cutId = randomUUID()
-        cutIdByFabric.set(String(fabricRow.id), cutId)
-        insert('fabric_cut', {
-          id: cutId,
+        const cut: Row = {
+          id: randomUUID(),
           fabric_id: fabricRow.id,
           position: 0,
           length_mm: fabricRow.length_mm ?? null,
@@ -347,15 +365,31 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
           acquired_on: fabricRow.acquired_on ?? null,
           created_at: fabricRow.created_at,
           updated_at: fabricRow.updated_at,
-        })
+        }
+        // A fabric deleted here stays deleted, so it gets no backfilled cut.
+        if (skipChild('fabric_cut', cut)) {
+          skipped += 1
+          continue
+        }
+        cutIdByFabric.set(String(fabricRow.id), String(cut.id))
+        insert('fabric_cut', cut)
+        cutCount += 1
       }
-      counts.fabric_cut = fabricRows.length
+      counts.fabric_cut = cutCount
       const legacyAllocations = Array.isArray(tables.project_fabric) ? tables.project_fabric! : []
       let allocationCount = 0
       for (const row of legacyAllocations) {
         const cutId = cutIdByFabric.get(String(row.fabric_id))
-        if (!cutId) continue
-        insert('project_cut', { project_id: row.project_id, cut_id: cutId, length_mm_used: row.length_mm_used ?? null })
+        if (!cutId) {
+          skipped += 1
+          continue
+        }
+        const allocation: Row = { project_id: row.project_id, cut_id: cutId, length_mm_used: row.length_mm_used ?? null }
+        if (skipChild('project_cut', allocation)) {
+          skipped += 1
+          continue
+        }
+        insert('project_cut', allocation)
         allocationCount += 1
       }
       counts.project_cut = allocationCount
@@ -369,6 +403,10 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
       ? tables.photo!
       : legacyPhotoRows.map((row) => ({ ...row, entity_type: 'fabric', entity_id: row.fabric_id }))
     for (const row of photoRows) {
+      if (skipChild('photo', row)) {
+        skipped += 1
+        continue
+      }
       const file = typeof row.file === 'string' ? entries.get(row.file) : undefined
       if (!file) continue
       const withBytes: Row = { ...row, bytes: file }
@@ -382,13 +420,25 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     // Swatches point at the photo they were read from, so they come after the
     // photo rows exist; an export without them (before migration 15) has none.
     const swatchRows = Array.isArray(tables.fabric_swatch) ? tables.fabric_swatch! : []
-    for (const row of swatchRows) insert('fabric_swatch', row)
-    counts.fabric_swatch = swatchRows.length
+    let swatchCount = 0
+    for (const row of swatchRows) {
+      if (skipChild('fabric_swatch', row)) {
+        skipped += 1
+        continue
+      }
+      insert('fabric_swatch', row)
+      swatchCount += 1
+    }
+    counts.fabric_swatch = swatchCount
 
     // Pattern files: metadata from the JSON, PDF and thumbnail bytes from their
     // entries. A row without its PDF entry is skipped rather than half-written.
     const patternFileRows = Array.isArray(tables.pattern_file) ? tables.pattern_file! : []
     for (const row of patternFileRows) {
+      if (skipChild('pattern_file', row)) {
+        skipped += 1
+        continue
+      }
       const file = typeof row.file === 'string' ? entries.get(row.file) : undefined
       if (!file) continue
       const thumbnail =

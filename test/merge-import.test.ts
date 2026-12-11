@@ -33,6 +33,7 @@ interface MergeResult {
   updated: number
   skipped: number
   photos: number
+  patternFiles: number
 }
 
 test('a merge keeps both sets of records', async () => {
@@ -161,6 +162,78 @@ test('a photo and a pattern file travel through a merge', async () => {
   const bytes = await target.request(`/api/photos/fabric/${merged!.id}/${merged!.photos[0]!.id}`)
   assert.equal(bytes.status, 200)
   assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), PIXELS)
+})
+
+test('a merge does not bring back a deleted record’s swatch or the rest of the export with it', async () => {
+  const source = await freshApp()
+  const doomed = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))
+  await source.request(`/api/fabrics/${doomed.id}/swatches`, json({ hex: '#112233' }))
+  await source.request('/api/fabrics', json({ name: 'Kept' }))
+  const zip = await exportZip(source)
+
+  assert.equal((await source.request(`/api/fabrics/${doomed.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(source, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped > 0, 'the deleted record and its swatch were skipped')
+  assert.equal(result.imported.fabric_swatch, 0, 'no swatch was written for the deleted fabric')
+
+  const fabrics = await readJson<Array<{ name: string }>>(await source.request('/api/fabrics'))
+  assert.deepEqual(fabrics.map((fabric) => fabric.name), ['Kept'], 'the other record still merged')
+  const after = readZip(Buffer.from(await (await source.request('/api/export')).arrayBuffer()))
+  const document = JSON.parse(after.get('boltbook.json')!.toString('utf8')) as {
+    tables: Record<string, unknown[]>
+  }
+  assert.equal(document.tables.fabric_swatch?.length ?? 0, 0, 'the deleted swatch did not come back')
+})
+
+test('a merge does not bring back a deleted pattern’s file', async () => {
+  const source = await freshApp()
+  const pattern = await readJson<{ id: string }>(await source.request('/api/patterns', json({ name: 'Shirt' })))
+  await source.request(`/api/patterns/${pattern.id}/file`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf' },
+    body: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]),
+  })
+  const zip = await exportZip(source)
+
+  assert.equal((await source.request(`/api/patterns/${pattern.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult>(await restore(source, zip, '?mode=merge'))
+  assert.ok(result.skipped > 0, 'the deleted pattern and its file were skipped')
+  assert.equal(result.patternFiles, 0, 'no pattern file was written')
+
+  const after = readZip(Buffer.from(await (await source.request('/api/export')).arrayBuffer()))
+  const document = JSON.parse(after.get('boltbook.json')!.toString('utf8')) as {
+    tables: Record<string, unknown[]>
+  }
+  assert.equal(document.tables.pattern_file?.length ?? 0, 0, 'the deleted pattern file did not come back')
+})
+
+test('a merge does not resurrect a deleted record’s photo as an orphan', async () => {
+  const source = await freshApp()
+  const fabric = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))
+  await source.request(`/api/fabrics/${fabric.id}/photos`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: new Uint8Array(PIXELS),
+  })
+  const zip = await exportZip(source)
+
+  assert.equal((await source.request(`/api/fabrics/${fabric.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(source, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped > 0, 'the deleted fabric and its photo were skipped')
+  assert.equal(result.imported.photo, 0, 'no photo row was written')
+
+  const after = readZip(Buffer.from(await (await source.request('/api/export')).arrayBuffer()))
+  const document = JSON.parse(after.get('boltbook.json')!.toString('utf8')) as {
+    tables: Record<string, unknown[]>
+  }
+  assert.equal(document.tables.photo?.length ?? 0, 0, 'the deleted photo did not come back as an orphan')
 })
 
 test('a merge that fails changes nothing', async () => {
