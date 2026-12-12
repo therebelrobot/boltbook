@@ -211,6 +211,68 @@ test('a merge does not bring back a deleted pattern’s file', async () => {
   assert.equal(document.tables.pattern_file?.length ?? 0, 0, 'the deleted pattern file did not come back')
 })
 
+test('a merge keeps pattern files added here after the export was taken', async () => {
+  const source = await freshApp()
+  const pattern = await readJson<{ id: string }>(await source.request('/api/patterns', json({ name: 'Archer' })))
+  await source.request(`/api/patterns/${pattern.id}/file?filename=one.pdf`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf' },
+    body: new Uint8Array(Buffer.from('%PDF-1.4 from the export')),
+  })
+  const zip = await exportZip(source)
+
+  const target = await freshApp()
+  assert.equal((await restore(target, zip, '?mode=merge')).status, 200)
+  const addedBytes = Buffer.from('%PDF-1.4 added here')
+  await target.request(`/api/patterns/${pattern.id}/file?filename=two.pdf`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf' },
+    body: new Uint8Array(addedBytes),
+  })
+
+  // The same export merged again must add or update only what it contains.
+  assert.equal((await restore(target, zip, '?mode=merge')).status, 200)
+  assert.equal((await restore(target, zip, '?mode=merge')).status, 200)
+  const after = await readJson<{ files: Array<{ id: string; filename: string }> }>(
+    await target.request(`/api/patterns/${pattern.id}`),
+  )
+  assert.deepEqual(after.files.map((file) => file.filename), ['one.pdf', 'two.pdf'])
+  const local = after.files.find((file) => file.filename === 'two.pdf')!
+  const bytes = await target.request(`/api/patterns/${pattern.id}/file/${local.id}`)
+  assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), addedBytes)
+})
+
+test('a merge replaces a file with the same id by the export, without a second row', async () => {
+  const source = await freshApp()
+  const pattern = await readJson<{ id: string }>(await source.request('/api/patterns', json({ name: 'Archer' })))
+  await source.request(`/api/patterns/${pattern.id}/file?filename=one.pdf`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/pdf' },
+    body: new Uint8Array(Buffer.from('%PDF-1.4 original')),
+  })
+  const zip = await exportZip(source)
+
+  const entries = readZip(zip)
+  const document = JSON.parse(entries.get('boltbook.json')!.toString('utf8')) as {
+    tables: Record<string, Array<{ id: string; pattern_id: string }>>
+  }
+  const fileId = document.tables.pattern_file![0]!.id
+  const replacement = Buffer.from('%PDF-1.4 replacement')
+  const rewritten = new Map(entries)
+  rewritten.set(`pattern-files/${fileId}.pdf`, replacement)
+  const modifiedZip = createZip([...rewritten].map(([name, data]) => ({ name, data })))
+
+  const target = await freshApp()
+  assert.equal((await restore(target, zip, '?mode=merge')).status, 200)
+  assert.equal((await restore(target, modifiedZip, '?mode=merge')).status, 200)
+
+  const after = await readJson<{ files: Array<{ id: string }> }>(await target.request(`/api/patterns/${pattern.id}`))
+  assert.equal(after.files.length, 1, 'the file was updated, not duplicated')
+  assert.equal(after.files[0]!.id, fileId)
+  const bytes = await target.request(`/api/patterns/${pattern.id}/file/${fileId}`)
+  assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), replacement)
+})
+
 test('a merge does not resurrect a deleted record’s photo as an orphan', async () => {
   const source = await freshApp()
   const fabric = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))

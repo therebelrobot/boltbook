@@ -282,20 +282,6 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     }
   }
 
-  /**
-   * A pattern owns one file, so the export's file **replaces** the local one
-   * rather than sitting beside it — the export wins, and the pattern still has
-   * exactly one.
-   */
-  const mergePatternFiles = (): void => {
-    const fileRows = Array.isArray(tables.pattern_file) ? tables.pattern_file! : []
-    for (const row of fileRows) {
-      const patternId = String(row.pattern_id ?? '')
-      if (patternId === '') continue
-      database.prepare('DELETE FROM pattern_file WHERE pattern_id = ?').run(patternId)
-    }
-  }
-
   database.exec('BEGIN')
   try {
     if (mode === 'replace') {
@@ -310,7 +296,6 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         if (ids.size > 0) skippedIds.set(table, ids)
       }
       mergeTags()
-      mergePatternFiles()
     }
 
     for (const table of INSERT_ORDER) {
