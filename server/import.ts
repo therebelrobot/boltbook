@@ -204,9 +204,27 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     return table !== undefined && skippedIds.get(table)?.has(String(entityId)) === true
   }
 
+  const rememberSkipped = (table: string, row: Row): void => {
+    const id = row.id
+    if (id === null || id === undefined) return
+    let ids = skippedIds.get(table)
+    if (!ids) {
+      ids = new Set()
+      skippedIds.set(table, ids)
+    }
+    ids.add(String(id))
+  }
+
   /** The main loop and every post-loop child section use the same tombstone rule. */
   const skipChild = (table: string, row: Row): boolean =>
     mode === 'merge' && (isSkipped(table, row) || isDeletedEntity(row.entity_type, row.entity_id))
+
+  const skipRow = (table: string, row: Row): boolean => {
+    if (!skipChild(table, row)) return false
+    rememberSkipped(table, row)
+    skipped += 1
+    return true
+  }
 
   const recordKey = (table: string, row: Row): string => {
     const columns = columnsOf(table)
@@ -308,6 +326,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
             continue
           }
           if (isSkipped(table, row)) {
+            rememberSkipped(table, row)
             skipped += 1
             continue
           }
@@ -362,10 +381,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
           updated_at: fabricRow.updated_at,
         }
         // A fabric deleted here stays deleted, so it gets no backfilled cut.
-        if (skipChild('fabric_cut', cut)) {
-          skipped += 1
-          continue
-        }
+        if (skipRow('fabric_cut', cut)) continue
         cutIdByFabric.set(String(fabricRow.id), String(cut.id))
         insert('fabric_cut', cut)
         cutCount += 1
@@ -380,10 +396,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
           continue
         }
         const allocation: Row = { project_id: row.project_id, cut_id: cutId, length_mm_used: row.length_mm_used ?? null }
-        if (skipChild('project_cut', allocation)) {
-          skipped += 1
-          continue
-        }
+        if (skipRow('project_cut', allocation)) continue
         insert('project_cut', allocation)
         allocationCount += 1
       }
@@ -398,10 +411,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
       ? tables.photo!
       : legacyPhotoRows.map((row) => ({ ...row, entity_type: 'fabric', entity_id: row.fabric_id }))
     for (const row of photoRows) {
-      if (skipChild('photo', row)) {
-        skipped += 1
-        continue
-      }
+      if (skipRow('photo', row)) continue
       const file = typeof row.file === 'string' ? entries.get(row.file) : undefined
       if (!file) continue
       const withBytes: Row = { ...row, bytes: file }
@@ -417,10 +427,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     const swatchRows = Array.isArray(tables.fabric_swatch) ? tables.fabric_swatch! : []
     let swatchCount = 0
     for (const row of swatchRows) {
-      if (skipChild('fabric_swatch', row)) {
-        skipped += 1
-        continue
-      }
+      if (skipRow('fabric_swatch', row)) continue
       insert('fabric_swatch', row)
       swatchCount += 1
     }
@@ -430,10 +437,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     // entries. A row without its PDF entry is skipped rather than half-written.
     const patternFileRows = Array.isArray(tables.pattern_file) ? tables.pattern_file! : []
     for (const row of patternFileRows) {
-      if (skipChild('pattern_file', row)) {
-        skipped += 1
-        continue
-      }
+      if (skipRow('pattern_file', row)) continue
       const file = typeof row.file === 'string' ? entries.get(row.file) : undefined
       if (!file) continue
       const thumbnail =

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { freshApp, json, readJson, type Client } from './helpers'
+import { freshApp, json, put, readJson, type Client } from './helpers'
 import { createZip, readZip } from '../server/zip'
 
 /**
@@ -234,6 +234,39 @@ test('a merge does not resurrect a deleted record’s photo as an orphan', async
     tables: Record<string, unknown[]>
   }
   assert.equal(document.tables.photo?.length ?? 0, 0, 'the deleted photo did not come back as an orphan')
+})
+
+test('a merge skips an allocation to a cut of a fabric deleted here instead of failing', async () => {
+  const source = await freshApp()
+  const fabric = await readJson<{ id: string; cuts: Array<{ id: string }> }>(
+    await source.request('/api/fabrics', json({ name: 'Linen' })),
+  )
+  const cutId = fabric.cuts[0]!.id
+  await source.request(`/api/fabrics/${fabric.id}/cuts/${cutId}`, put({ lengthMm: 1000, originalLengthMm: 1000 }))
+  const project = await readJson<{ id: string }>(await source.request('/api/projects', json({ title: 'Shirt' })))
+  await source.request(`/api/projects/${project.id}/allocations`, put({
+    fabrics: [{ cutId, lengthMmUsed: 500 }],
+    threads: [],
+    notions: [],
+  }))
+  await source.request('/api/fabrics', json({ name: 'Kept' }))
+  const zip = await exportZip(source)
+
+  assert.equal((await source.request(`/api/fabrics/${fabric.id}`, { method: 'DELETE' })).status, 200)
+
+  const response = await restore(source, zip, '?mode=merge')
+  assert.equal(response.status, 200, 'the merge succeeds')
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(response)
+  assert.ok(result.skipped > 0, 'the deleted fabric, its cut and the stale allocation were skipped')
+  assert.equal(result.imported.project_cut, 0, 'the allocation to the skipped cut was not written')
+
+  const fabrics = await readJson<Array<{ name: string }>>(await source.request('/api/fabrics'))
+  assert.deepEqual(fabrics.map((item) => item.name), ['Kept'], 'the other record still merged')
+  const projects = await readJson<Array<{ id: string; allocations: { fabrics: unknown[] } }>>(
+    await source.request('/api/projects'),
+  )
+  const mergedProject = projects.find((item) => item.id === project.id)
+  assert.deepEqual(mergedProject?.allocations.fabrics, [], 'the stale allocation is gone')
 })
 
 test('a merge that fails changes nothing', async () => {
