@@ -291,6 +291,8 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         const ids = deletedIds(database, entityType)
         if (ids.size > 0) skippedIds.set(table, ids)
       }
+      const deletedCuts = deletedIds(database, 'fabric_cut')
+      if (deletedCuts.size > 0) skippedIds.set('fabric_cut', deletedCuts)
       mergeTags()
       mergePatternFiles()
     }

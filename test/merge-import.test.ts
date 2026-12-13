@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { freshApp, json, readJson, type Client } from './helpers'
+import { freshApp, json, put, readJson, type Client } from './helpers'
 import { createZip, readZip } from '../server/zip'
 
 /**
@@ -283,6 +283,66 @@ test('a replace still replaces everything, and clears the deletions', async () =
   assert.equal(result.mode, 'replace')
   const fabrics = await readJson<Array<{ name: string }>>(await target.request('/api/fabrics'))
   assert.deepEqual(fabrics.map((fabric) => fabric.name), ['From the export'])
+})
+
+test('a cut deleted here stays deleted through a merge, and so does its allocation', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string; cuts: Array<{ id: string }> }>(
+    await app.request('/api/fabrics', json({ name: 'Cotton' })),
+  )
+  const second = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 2000 })),
+  )
+  const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Shirt' })))
+  await app.request(`/api/projects/${project.id}/allocations`, put({ fabrics: [{ cutId: second.id, lengthMmUsed: 500 }] }))
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}/cuts/${second.id}`, { method: 'DELETE' })).status, 200)
+  const before = await readJson<{ allocations: { fabrics: unknown[] } }>(await app.request(`/api/projects/${project.id}`))
+  assert.deepEqual(before.allocations.fabrics, [])
+
+  const result = await readJson<MergeResult>(await restore(app, zip, '?mode=merge'))
+  assert.ok(result.skipped >= 2, 'the cut and its allocation are both counted as skipped')
+
+  const afterFabric = await readJson<{ cuts: Array<{ id: string }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(afterFabric.cuts.map((cut) => cut.id), [fabric.cuts[0]!.id], 'the deleted cut did not come back')
+  const afterProject = await readJson<{ allocations: { fabrics: unknown[] } }>(await app.request(`/api/projects/${project.id}`))
+  assert.deepEqual(afterProject.allocations.fabrics, [], 'the allocation did not come back')
+})
+
+test('a replace restore brings back a cut deleted here', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string; cuts: Array<{ id: string }> }>(
+    await app.request('/api/fabrics', json({ name: 'Cotton' })),
+  )
+  const second = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 2000 })),
+  )
+  const zip = await exportZip(app)
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}/cuts/${second.id}`, { method: 'DELETE' })).status, 200)
+  await restore(app, zip, '?mode=merge')
+  const skipped = await readJson<{ cuts: unknown[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(skipped.cuts.length, 1)
+
+  await restore(app, zip)
+  const restored = await readJson<{ cuts: unknown[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(restored.cuts.length, 2, 'a replace clears the cut tombstone')
+})
+
+test('a cut that was not deleted here is still updated by the merge', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string; cuts: Array<{ id: string; lengthMm: number | null }> }>(
+    await app.request('/api/fabrics', json({ name: 'Cotton' })),
+  )
+  const cutId = fabric.cuts[0]!.id
+  const zip = await exportZip(app)
+  await app.request(`/api/fabrics/${fabric.id}/cuts/${cutId}`, put({ lengthMm: 1234 }))
+  await restore(app, zip, '?mode=merge')
+  const after = await readJson<{ cuts: Array<{ id: string; lengthMm: number | null }> }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.equal(after.cuts.length, 1)
+  assert.equal(after.cuts[0]!.lengthMm, null, 'the export still wins for a cut that was not deleted')
 })
 
 test('a mode must be asked for by name', async () => {

@@ -323,6 +323,7 @@ export class FabricRepository {
     }
     // What the project reserved against this cut goes with it; the allocation
     // is the cut, and the cut is gone.
+    rememberDeletion(this.database, 'fabric_cut', cut.id, nowIso)
     this.database.prepare('DELETE FROM project_cut WHERE cut_id = ?').run(cut.id)
     this.database.prepare('DELETE FROM fabric_cut WHERE id = ?').run(cut.id)
     this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)

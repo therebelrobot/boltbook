@@ -15,7 +15,7 @@ import type { Database } from './database'
 
 type Row = Record<string, unknown>
 
-export type TombstonedType = 'fabric' | 'pattern' | 'notion' | 'thread' | 'tool' | 'project'
+export type TombstonedType = 'fabric' | 'fabric_cut' | 'pattern' | 'notion' | 'thread' | 'tool' | 'project'
 
 export function rememberDeletion(database: Database, entityType: TombstonedType, id: string, nowIso: string): void {
   database
