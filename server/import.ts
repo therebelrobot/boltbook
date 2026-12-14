@@ -90,11 +90,6 @@ const TABLE_FOR_ENTITY_TYPE: Record<string, string> = Object.fromEntries(
 /** Tables whose rows are links rather than records: the union rule applies. */
 const LINK_TABLES = new Set(['tag_link', 'project_cut', 'project_thread', 'project_notion'])
 
-/** The record table behind each polymorphic tag target, so a merge can tell whether it is still here. */
-const TABLE_FOR_ENTITY_TYPE: Record<string, string> = Object.fromEntries(
-  Object.entries(TOMBSTONE_TYPES).map(([table, entityType]) => [entityType, table]),
-)
-
 export interface ImportResult {
   tables: Record<string, number>
   photoCount: number

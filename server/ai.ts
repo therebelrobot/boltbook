@@ -196,10 +196,18 @@ async function requestModel(
         lastError = new AiError(`The model answered ${response.status}.`, 'model_failed')
         continue
       }
-      return (await response.json()) as unknown
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
+        // A 200 whose body is not JSON is an unreadable *reply*, not a failed
+        // request. Retrying it would bill a second call for the same answer.
+        throw new AiError('The model did not answer with JSON.', 'unreadable_reply')
+      }
+      return payload
     } catch (error) {
       if (error instanceof AiError) {
-        if (error.code === 'model_refused') throw error
+        if (error.code === 'model_refused' || error.code === 'unreadable_reply') throw error
         lastError = error
         continue
       }

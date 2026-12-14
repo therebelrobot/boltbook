@@ -251,6 +251,7 @@ export class ProjectRepository {
 
   #consume(projectId: string, nowIso: string): void {
     // The project took a named cut; only that cut is decremented.
+    let consumedSomething = false
     const fabricRows = this.database
       .prepare('SELECT cut_id, length_mm_used FROM project_cut WHERE project_id = ?')
       .all(projectId) as Row[]
@@ -260,6 +261,7 @@ export class ProjectRepository {
     for (const row of fabricRows) {
       if (row.length_mm_used !== null && row.length_mm_used !== undefined) {
         decrementCut.run(Number(row.length_mm_used), nowIso, String(row.cut_id))
+        consumedSomething = true
       }
     }
 
@@ -272,6 +274,7 @@ export class ProjectRepository {
     for (const row of threadRows) {
       if (row.length_m_used !== null && row.length_m_used !== undefined) {
         decrementThread.run(Number(row.length_m_used), String(row.thread_id))
+        consumedSomething = true
       }
     }
 
@@ -284,10 +287,13 @@ export class ProjectRepository {
     for (const row of notionRows) {
       if (row.quantity_used !== null && row.quantity_used !== undefined) {
         decrementNotion.run(Number(row.quantity_used), String(row.notion_id))
+        consumedSomething = true
       }
     }
 
-    this.database.prepare('UPDATE project SET consumed = 1, updated_at = ? WHERE id = ?').run(nowIso, projectId)
+    if (consumedSomething) {
+      this.database.prepare('UPDATE project SET consumed = 1, updated_at = ? WHERE id = ?').run(nowIso, projectId)
+    }
   }
 
   /** What other active projects have reserved, per `${kind}:${id}` — fabric reserved per cut. */

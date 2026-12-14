@@ -92,7 +92,7 @@ function isBlockedIpv4(address: string): boolean {
   if (a === 100 && b !== undefined && b >= 64 && b <= 127) return true // CGNAT
   if (a === 192 && b === 0) return true // IETF protocol assignments
   if (a === 198 && (b === 18 || b === 19)) return true // benchmarking
-  if (a === 224) return true // multicast
+  if (a >= 224 && a <= 239) return true // multicast (224.0.0.0/4)
   if (a >= 240) return true // reserved, and broadcast
   return false
 }
