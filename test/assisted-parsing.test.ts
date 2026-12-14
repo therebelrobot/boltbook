@@ -165,6 +165,33 @@ test('a server error is retried once', async () => {
   }
 })
 
+test('an unreadable HTTP reply is not retried — a malformed answer must not be billed twice', async () => {
+  const calls: string[] = []
+  const server = createServer((request, response) => {
+    calls.push(request.url ?? '')
+    response.writeHead(200, { 'content-type': 'application/json' })
+    response.end('this is not json')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  const port = typeof address === 'object' && address !== null ? address.port : 0
+  try {
+    const database = openDatabase(':memory:')
+    writeSetting(database, 'ai.enabled', 'true')
+    writeSetting(database, 'ai.base_url', `http://127.0.0.1:${port}`)
+    writeSetting(database, 'ai.model', 'a-local-model')
+
+    await assert.rejects(
+      () => suggestFromModel(database, { text: 'a pattern' }, { environment: { BOLTBOOK_AI_KEY: 'k' } as NodeJS.ProcessEnv }),
+      (error: unknown) => error instanceof AiError && error.code === 'unreadable_reply',
+      'a reply the transport could not read is an error, not a reason to call again',
+    )
+    assert.equal(calls.length, 1, 'one call, not two — a malformed answer must not be billed twice')
+  } finally {
+    await stopStub(server)
+  }
+})
+
 test('the key is never in the database, the export or the audit log', async () => {
   const database = openDatabase(':memory:')
   writeSetting(database, 'ai.enabled', 'true')
