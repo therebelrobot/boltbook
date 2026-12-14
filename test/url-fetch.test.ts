@@ -51,6 +51,9 @@ test('private, loopback and other reserved addresses are refused', () => {
     '100.64.0.1',
     '0.0.0.0',
     '224.0.0.1',
+    '225.1.2.3',
+    '232.10.20.30',
+    '239.255.255.255',
     '255.255.255.255',
     '::1',
     '::',
@@ -67,6 +70,22 @@ test('private, loopback and other reserved addresses are refused', () => {
   ]) {
     assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
   }
+})
+
+test('the whole multicast range is refused, not just 224.x.x.x', () => {
+  for (let first = 224; first <= 239; first += 1) {
+    const address = `${first}.1.2.3`
+    assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+  }
+  assert.equal(isBlockedAddress('240.0.0.1'), true, 'reserved addresses past the range are still blocked')
+})
+
+test('a hostname resolving to a multicast address is refused end to end', async () => {
+  const url = parseFetchableUrl('https://example.com/x')
+  await assert.rejects(
+    resolvePublicAddress(url, resolver('225.1.2.3')),
+    (error: unknown) => error instanceof UrlFetchError && error.code === 'address_not_allowed',
+  )
 })
 
 test('public addresses are allowed', () => {
