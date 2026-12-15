@@ -135,7 +135,7 @@ function embeddedIpv4(address: string): string | null {
 function isBlockedIpv6(address: string): boolean {
   const normalised = address.toLowerCase().split('%')[0]!
   if (normalised === '::' || normalised === '::1') return true // unspecified, loopback
-  if (normalised.startsWith('fe80')) return true // link-local
+  if (/^fe[89ab]/.test(normalised)) return true // link-local (fe80::/10)
   if (/^f[cd]/.test(normalised)) return true // unique local (fc00::/7)
   if (normalised.startsWith('ff')) return true // multicast
   // IPv4-mapped and IPv4-compatible addresses hide a v4 address in v6 clothing.
