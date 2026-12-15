@@ -8,9 +8,12 @@ type Row = Record<string, unknown>
  * image bytes, which are kept out of the JSON so the export is not a third
  * larger than it needs to be.
  *
- * Two deliberate exclusions:
+ * Deliberate exclusions:
  * - `account` — the export is your data, not your credentials. Restoring it
  *   should never carry a passphrase hash or an authenticator secret with it.
+ * - `audit_log` — the instance's security history (client IP addresses and
+ *   user agents) belongs to this box and is never restored, so it must not
+ *   travel in an export someone may back up or share.
  * - `photo.bytes` — the bytes are the `photos/` entries; the JSON keeps
  *   the metadata and the filename to match them up.
  * - `pattern_file.pdf_bytes` and `thumbnail_bytes` — pattern files are records,
@@ -34,7 +37,6 @@ const TABLES = [
   'project_notion',
   'tag',
   'tag_link',
-  'audit_log',
 ] as const
 
 export interface BuiltExport {
