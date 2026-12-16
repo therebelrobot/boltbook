@@ -461,6 +461,17 @@ export class FabricRepository {
 }
 
 export function assertCutInvariant(input: FabricCutInput): void {
+  // Every measurement is of the same piece, so none can exceed what was bought.
+  // Without these, a typo in a wash figure raises the ceiling used below and a
+  // cut can claim more cloth than it started with.
+  if (input.originalLengthMm !== null) {
+    if (input.lengthPreWashMm !== null && input.lengthPreWashMm > input.originalLengthMm) {
+      throw new RecordValidationError('The pre-wash length cannot exceed the length bought.')
+    }
+    if (input.lengthPostWashMm !== null && input.lengthPostWashMm > input.originalLengthMm) {
+      throw new RecordValidationError('The post-wash length cannot exceed the length bought.')
+    }
+  }
   // What is left cannot exceed the piece it was measured as. The ceiling is the
   // most recent measurement — post-wash, then pre-wash, then what was bought —
   // because each later figure is the cloth after it has shrunk.
