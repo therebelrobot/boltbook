@@ -80,6 +80,28 @@ test('the whole multicast range is refused, not just 224.x.x.x', () => {
   assert.equal(isBlockedAddress('240.0.0.1'), true, 'reserved addresses past the range are still blocked')
 })
 
+test('the whole IPv6 link-local range is refused, not just fe80::/16', () => {
+  // Link-local unicast is fe80::/10: the second hextet runs 0x8000-0xbfff.
+  for (const prefix of ['fe80', 'fe90', 'fea0', 'feb0']) {
+    for (const suffix of ['::1', '::ffff', '::1234:5678:9abc:def0']) {
+      const address = `${prefix}${suffix}`
+      assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+    }
+  }
+  assert.equal(isBlockedAddress('febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff'), true, 'the last link-local address is blocked')
+})
+
+test('a hostname resolving into the IPv6 link-local range is refused end to end', async () => {
+  const url = parseFetchableUrl('https://example.com/x')
+  await assert.rejects(
+    resolvePublicAddress(url, resolver('feb0::1')),
+    (error: unknown) => error instanceof UrlFetchError && error.code === 'address_not_allowed',
+  )
+  const { requester, seen } = requesterReturning({})
+  await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver('feb0::1'), requester }), /points inside this network/)
+  assert.equal(seen.length, 0, 'no request may reach a link-local address')
+})
+
 test('a hostname resolving to a multicast address is refused end to end', async () => {
   const url = parseFetchableUrl('https://example.com/x')
   await assert.rejects(
