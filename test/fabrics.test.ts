@@ -259,6 +259,35 @@ test('a wash only takes cloth away: post-wash above pre-wash is refused', async 
   assert.match((await readJson<{ message: string }>(response)).message, /post-wash/)
 })
 
+test('a wash measurement cannot exceed the length bought', async () => {
+  const app = await freshApp()
+
+  // A post-wash figure above the bought length is a typo. It must not raise the
+  // ceiling used by the remaining-length check and let the cut claim more cloth
+  // than it started with.
+  const postWashFabric = await fabricWithCut(app, { name: 'Linen' })
+  const postWash = await app.request(`/api/fabrics/${postWashFabric.id}/cuts/${postWashFabric.cutId}`, {
+    ...put({ originalLengthMm: 1000, lengthPreWashMm: null, lengthPostWashMm: 1200, lengthMm: 1100, washedOn: '2026-11-20' }),
+  })
+  assert.equal(postWash.status, 400)
+  assert.match((await readJson<{ message: string }>(postWash)).message, /post-wash/)
+
+  // The pre-wash figure is bounded the same way, even with no post-wash figure.
+  const preWashFabric = await fabricWithCut(app, { name: 'Cotton' })
+  const preWash = await app.request(`/api/fabrics/${preWashFabric.id}/cuts/${preWashFabric.cutId}`, {
+    ...put({ originalLengthMm: 1000, lengthPreWashMm: 1150, washedOn: '2026-11-20' }),
+  })
+  assert.equal(preWash.status, 400)
+  assert.match((await readJson<{ message: string }>(preWash)).message, /pre-wash/)
+
+  // A real wash still fits: 1000 bought, 970 after washing, 900 left after cutting.
+  const validFabric = await fabricWithCut(app, { name: 'Linen' })
+  const ok = await app.request(`/api/fabrics/${validFabric.id}/cuts/${validFabric.cutId}`, {
+    ...put({ originalLengthMm: 1000, lengthPreWashMm: 1000, lengthPostWashMm: 970, lengthMm: 900, washedOn: '2026-11-20' }),
+  })
+  assert.equal(ok.status, 200)
+})
+
 test('what is left cannot exceed the post-wash measurement', async () => {
   const app = await freshApp()
   const fabric = await fabricWithCut(app, { name: 'Linen' })
