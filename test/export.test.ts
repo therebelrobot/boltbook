@@ -112,6 +112,22 @@ test('the export carries every table, the photos, and no credentials', async () 
   assert.equal(raw.includes('totp_secret'), false)
 })
 
+test('the instance audit log is not part of an export', async () => {
+  const app = await freshApp()
+  await app.request('/api/fabrics', json({ name: 'Linen' }))
+  const audit = await readJson<Array<{ event: string }>>(await app.request('/api/audit'))
+  assert.ok(audit.length > 0, 'the instance has audit events to keep out of the export')
+
+  const zip = await exportZip(app)
+  const document = JSON.parse((readEntry(zip, 'boltbook.json') ?? Buffer.alloc(0)).toString('utf8')) as {
+    tables: Record<string, unknown[]>
+  }
+  assert.equal(Object.hasOwn(document.tables, 'audit_log'), false)
+  const raw = (readEntry(zip, 'boltbook.json') ?? Buffer.alloc(0)).toString('utf8')
+  assert.equal(raw.includes('ip_address'), false)
+  assert.equal(raw.includes('user_agent'), false)
+})
+
 test('a pattern PDF and its thumbnail are exported as files, not base64', async () => {
   const app = await freshApp()
   const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Archer' })))
