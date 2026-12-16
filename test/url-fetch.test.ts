@@ -111,6 +111,43 @@ test('a dotted IPv4-mapped URL is refused after the URL parser normalises it', a
   assert.equal(seen.length, 0, 'no request may reach the loopback address')
 })
 
+test('IPv4-translated and NAT64 addresses cannot hide a private IPv4 in hex form', () => {
+  // The same embedded v4 written as dotted groups is already refused by the
+  // dotted regex; the hex form is what `new URL()` and resolvers actually give
+  // the guard, and it must be refused too.
+  for (const address of [
+    '::ffff:0:7f00:1', // IPv4-translated 127.0.0.1
+    '::ffff:0:c0a8:1', // IPv4-translated 192.168.0.1
+    '::ffff:0:0a00:1', // IPv4-translated 10.0.0.1
+    '64:ff9b::7f00:1', // NAT64 well-known prefix, 127.0.0.1
+    '64:ff9b::c0a8:1', // NAT64 well-known prefix, 192.168.0.1
+    '64:ff9b::0a00:1', // NAT64 well-known prefix, 10.0.0.1
+    '64:ff9b:1::7f00:1', // NAT64 local-use prefix, 127.0.0.1
+  ]) {
+    assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+  }
+
+  // The dotted spellings of the same addresses stay blocked.
+  for (const address of ['::ffff:0:127.0.0.1', '64:ff9b::127.0.0.1', '64:ff9b::192.168.0.1']) {
+    assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+  }
+
+  // A translation address carrying a public v4 is still allowed.
+  assert.equal(isBlockedAddress('64:ff9b::5db8:d822'), false, '93.184.216.34 behind NAT64 should be allowed')
+  assert.equal(isBlockedAddress('::ffff:0:5db8:d822'), false, '93.184.216.34 translated should be allowed')
+})
+
+test('a hostname resolving to a NAT64 address with a private IPv4 is refused end to end', async () => {
+  const url = parseFetchableUrl('https://example.com/x')
+  await assert.rejects(
+    resolvePublicAddress(url, resolver('64:ff9b::7f00:1')),
+    (error: unknown) => error instanceof UrlFetchError && error.code === 'address_not_allowed',
+  )
+  const { requester, seen } = requesterReturning({})
+  await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver('64:ff9b::7f00:1'), requester }), /points inside this network/)
+  assert.equal(seen.length, 0, 'no request may reach a NAT64 address hiding loopback')
+})
+
 test('a redirect to a dotted IPv4-mapped address is refused on the redirect hop', async () => {
   const redirectResolver: Resolver = async (hostname) => (hostname === 'example.com' ? [PUBLIC] : ['::ffff:7f00:1'])
   const toMapped = async (options: FetchRequestOptions): Promise<FetchResponse> => ({
