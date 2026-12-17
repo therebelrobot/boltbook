@@ -1,11 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { anonymousApp, cookieFrom, freshApp, json, readJson, TEST_PASSPHRASE, TEST_SETUP_TOKEN } from './helpers'
-import { computeTimeStepCounter, generateTotpCode } from '../server/crypto/totp'
+import { computeTimeStepCounter, generateTotpCode, verifyTotpCode } from '../server/crypto/totp'
 import { decodeBase32 } from '../server/crypto/base32'
 
 const signIn = (app: { request: (p: string, i?: RequestInit) => Promise<Response> }, body: unknown) =>
   app.request('/api/login', json(body))
+
+const TOTP_SECRET = decodeBase32('JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP')
+
+test('a code from the next step is refused, so the replay barrier never outruns the clock', () => {
+  const at = 1_700_000_000_000
+  const counter = computeTimeStepCounter(at)
+
+  // A phone whose clock is one step ahead shows this code while the server is
+  // still in the previous step. Accepting it would store a future counter and
+  // reject every code the server shows until the clock catches up.
+  assert.equal(verifyTotpCode(TOTP_SECRET, generateTotpCode(TOTP_SECRET, counter + 1), at, null), null)
+
+  // The previous step is still tolerated for clocks that run behind, and the
+  // current step is accepted and becomes the replay barrier.
+  assert.equal(verifyTotpCode(TOTP_SECRET, generateTotpCode(TOTP_SECRET, counter - 1), at, null), counter - 1)
+  assert.equal(verifyTotpCode(TOTP_SECRET, generateTotpCode(TOTP_SECRET, counter), at, null), counter)
+})
 
 test('a fresh instance is unclaimed and signed out', async () => {
   const app = anonymousApp()
@@ -134,6 +151,39 @@ test('enrolling an authenticator gates the next sign-in', async () => {
   // The same code again is refused: it may not be replayed.
   const replayed = await signIn(app, { passphrase: TEST_PASSPHRASE, totpCode: loginCode })
   assert.equal(replayed.status, 401)
+})
+
+test('a future-step code at enrollment cannot lock out the next sign-in', async () => {
+  let now = 1_700_000_000_000
+  const app = anonymousApp({}, { currentTimeMilliseconds: () => now })
+  const setup = await app.request('/api/setup', json({ setupToken: TEST_SETUP_TOKEN, passphrase: TEST_PASSPHRASE }))
+  const cookie = cookieFrom(setup)
+
+  const begun = await app.request('/api/totp/begin', { method: 'POST', headers: { cookie } })
+  const { secretBase32 } = await readJson<{ secretBase32: string }>(begun)
+  const secret = decodeBase32(secretBase32)
+  const counter = computeTimeStepCounter(now)
+
+  // The authenticator is a step ahead of the box. Its code must not confirm
+  // enrollment, because that would store a future replay barrier.
+  const future = await app.request('/api/totp/confirm', {
+    ...json({ code: generateTotpCode(secret, counter + 1) }),
+    headers: { 'content-type': 'application/json', cookie },
+  })
+  assert.equal(future.status, 400)
+
+  const confirmed = await app.request('/api/totp/confirm', {
+    ...json({ code: generateTotpCode(secret, counter) }),
+    headers: { 'content-type': 'application/json', cookie },
+  })
+  assert.equal(confirmed.status, 200)
+
+  await app.request('/api/logout')
+  // One step later, the code on the authenticator opens the session: the
+  // barrier never advanced past the step in which enrollment happened.
+  now += 30_000
+  const loginCode = generateTotpCode(secret, computeTimeStepCounter(now))
+  assert.equal((await signIn(app, { passphrase: TEST_PASSPHRASE, totpCode: loginCode })).status, 200)
 })
 
 test('the audit log records claims and sign-ins', async () => {

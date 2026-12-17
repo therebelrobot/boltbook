@@ -4,7 +4,11 @@ import { constantTimeEqual } from './compare'
 // RFC 6238 TOTP: HMAC-SHA1, 30-second steps, 6 digits — what every authenticator app speaks.
 const TIME_STEP_SECONDS = 30
 const CODE_DIGITS = 6
-/** Accept the previous and next step too, to absorb phone clock drift. */
+/**
+ * Accept the previous step too, to absorb a phone clock that runs behind.
+ * Never accept the next step: the matched counter becomes the replay barrier,
+ * and a future barrier would reject every code until the clock caught up.
+ */
 const ALLOWED_STEP_DRIFT = 1
 
 export function computeTimeStepCounter(atMilliseconds: number): number {
@@ -26,7 +30,10 @@ export function generateTotpCode(secret: Buffer, timeStepCounter: number): strin
 
 /**
  * Returns the matched time-step counter, or null. Codes at or below
- * `lastAcceptedCounter` are rejected so a shoulder-surfed code can't be replayed.
+ * `lastAcceptedCounter` are rejected so a shoulder-surfed code can't be
+ * replayed. Only the current and previous steps are checked: a code from a
+ * future step must never set the barrier ahead of the clock, or the owner
+ * would be locked out until that step arrived.
  */
 export function verifyTotpCode(
   secret: Buffer,
@@ -37,7 +44,7 @@ export function verifyTotpCode(
   const normalizedCode = submittedCode.replace(/\s+/g, '')
   if (!/^\d{6}$/.test(normalizedCode)) return null
   const currentCounter = computeTimeStepCounter(atMilliseconds)
-  for (let drift = -ALLOWED_STEP_DRIFT; drift <= ALLOWED_STEP_DRIFT; drift += 1) {
+  for (let drift = -ALLOWED_STEP_DRIFT; drift <= 0; drift += 1) {
     const candidateCounter = currentCounter + drift
     if (lastAcceptedCounter !== null && candidateCounter <= lastAcceptedCounter) continue
     const expectedCode = generateTotpCode(secret, candidateCounter)
