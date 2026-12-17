@@ -116,6 +116,24 @@ test('a notion and a project turn up through a tag alone', async () => {
   )
 })
 
+test('a tag with a space stays one name in the search snippet', async () => {
+  const app = await freshApp()
+  await app.request('/api/notions', json({ name: 'Plain buttons', tags: ['light green', 'vintage sewing'] }))
+  await app.request('/api/fabrics', json({ name: 'Linen bolt', tags: ['light green', 'light blue'] }))
+
+  const byFirstWord = await readJson<Hit[]>(await app.request('/api/search?q=light'))
+  assert.deepEqual(
+    byFirstWord.map((h) => [h.type, h.snippet]),
+    [
+      ['fabric', 'tags: light blue, light green'],
+      ['notion', 'tags: light green'],
+    ],
+  )
+
+  const byOtherTag = await readJson<Hit[]>(await app.request('/api/search?q=vintage'))
+  assert.deepEqual(byOtherTag.map((h) => h.snippet), ['tags: vintage sewing'])
+})
+
 test('search stays under the one-second bar at 100+ records', async () => {
   const app = await freshApp()
   for (let index = 0; index < 110; index += 1) {

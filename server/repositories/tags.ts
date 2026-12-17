@@ -162,9 +162,9 @@ export class TagsRepository {
     if (tokens.length === 0) return []
     const conditions = tokens.map(() => 't.name LIKE ? COLLATE NOCASE').join(' OR ')
     const parameters: string[] = tokens.map((token) => `${token}%`)
-    const rows = this.database
+    const entityRows = this.database
       .prepare(
-        `SELECT l.entity_id AS entity_id, GROUP_CONCAT(t.name, ' ') AS names
+        `SELECT l.entity_id AS entity_id
            FROM tag_link l JOIN tag t ON t.id = l.tag_id
           WHERE l.entity_type = ? AND (${conditions})
           GROUP BY l.entity_id
@@ -172,6 +172,18 @@ export class TagsRepository {
           LIMIT ?`,
       )
       .all(entityType, ...parameters, limit) as Row[]
-    return rows.map((row) => ({ entityId: String(row.entity_id), names: String(row.names).split(' ') }))
+    if (entityRows.length === 0) return []
+    const entityIds = entityRows.map((row) => String(row.entity_id))
+    const nameRows = this.database
+      .prepare(
+        `SELECT l.entity_id AS entity_id, t.name AS name
+           FROM tag_link l JOIN tag t ON t.id = l.tag_id
+          WHERE l.entity_type = ? AND l.entity_id IN (${placeholders(entityIds.length)}) AND (${conditions})
+          ORDER BY l.entity_id, t.name ASC`,
+      )
+      .all(entityType, ...entityIds, ...parameters) as Row[]
+    const namesById = new Map<string, string[]>(entityIds.map((id) => [id, []]))
+    for (const row of nameRows) namesById.get(String(row.entity_id))?.push(String(row.name))
+    return entityIds.map((entityId) => ({ entityId, names: namesById.get(entityId) ?? [] }))
   }
 }
