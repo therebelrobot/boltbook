@@ -273,6 +273,45 @@ test('a merge replaces a file with the same id by the export, without a second r
   assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), replacement)
 })
 
+test('a pattern file deleted here stays deleted through a merge, and a replace brings it back', async () => {
+  const source = await freshApp()
+  const pattern = await readJson<{ id: string }>(await source.request('/api/patterns', json({ name: 'Archer' })))
+  const kept = await readJson<{ id: string }>(
+    await source.request(`/api/patterns/${pattern.id}/file?filename=kept.pdf`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf' },
+      body: new Uint8Array(Buffer.from('%PDF-1.4 kept')),
+    }),
+  )
+  const removed = await readJson<{ id: string }>(
+    await source.request(`/api/patterns/${pattern.id}/file?filename=removed.pdf`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf' },
+      body: new Uint8Array(Buffer.from('%PDF-1.4 removed')),
+    }),
+  )
+  const zip = await exportZip(source)
+
+  assert.equal((await source.request(`/api/patterns/${pattern.id}/file/${removed.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(source, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped > 0, 'the deleted pattern file is skipped')
+  assert.equal(result.imported.pattern_file, 1, 'only the file that still exists is merged')
+
+  const afterMerge = await readJson<{ files: Array<{ id: string }> }>(await source.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(afterMerge.files.map((file) => file.id), [kept.id], 'the deleted file did not come back')
+
+  await restore(source, zip)
+  const afterReplace = await readJson<{ files: Array<{ id: string }> }>(await source.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    afterReplace.files.map((file) => file.id).sort(),
+    [kept.id, removed.id].sort(),
+    'a replace restore still brings the file back because it clears deletions',
+  )
+})
+
 test('a merge does not resurrect a deleted record’s photo as an orphan', async () => {
   const source = await freshApp()
   const fabric = await readJson<{ id: string }>(await source.request('/api/fabrics', json({ name: 'Linen' })))

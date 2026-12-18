@@ -506,6 +506,7 @@ export class PatternRepository {
       .prepare('DELETE FROM pattern_file WHERE id = ? AND pattern_id = ?')
       .run(fileId, patternId)
     if (Number(result.changes) === 0) throw new RecordNotFoundError(`No file ${fileId} on pattern ${patternId}.`)
+    rememberDeletion(this.database, 'pattern_file', fileId, nowIso)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
   }
 

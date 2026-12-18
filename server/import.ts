@@ -220,7 +220,10 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     mode === 'merge' && (isSkipped(table, row) || isDeletedEntity(row.entity_type, row.entity_id))
 
   const skipRow = (table: string, row: Row): boolean => {
-    if (!skipChild(table, row)) return false
+    const id = row.id
+    const ownTombstone =
+      id !== null && id !== undefined && skippedIds.get(table)?.has(String(id)) === true
+    if (!ownTombstone && !skipChild(table, row)) return false
     rememberSkipped(table, row)
     skipped += 1
     return true
@@ -297,6 +300,8 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
       }
       const deletedCuts = deletedIds(database, 'fabric_cut')
       if (deletedCuts.size > 0) skippedIds.set('fabric_cut', deletedCuts)
+      const deletedPatternFiles = deletedIds(database, 'pattern_file')
+      if (deletedPatternFiles.size > 0) skippedIds.set('pattern_file', deletedPatternFiles)
       mergeTags()
     }
 
