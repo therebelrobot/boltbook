@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from '../database'
 import type { Photo, TaggableType } from '../../shared/model'
 import { RecordConflictError, RecordNotFoundError } from '../errors'
+import { rememberDeletion } from '../tombstones'
 
 type Row = Record<string, unknown>
 
@@ -177,11 +178,12 @@ export class PhotoRepository {
     return toPhoto(this.database.prepare(`SELECT ${PHOTO_COLUMNS} FROM photo WHERE id = ?`).get(photoId) as Row)
   }
 
-  delete(entityType: PhotoEntityType, entityId: string, photoId: string): void {
+  delete(entityType: PhotoEntityType, entityId: string, photoId: string, nowIso: string): void {
     const row = this.database
       .prepare('SELECT 1 AS present FROM photo WHERE id = ? AND entity_type = ? AND entity_id = ?')
       .get(photoId, entityType, entityId) as Row | undefined
     if (!row) throw new RecordNotFoundError(`No photo ${photoId} on ${entityType} ${entityId}.`)
+    rememberDeletion(this.database, 'photo', photoId, nowIso)
     this.database.prepare('DELETE FROM photo WHERE id = ?').run(photoId)
   }
 

@@ -384,8 +384,9 @@ export class PatternRepository {
     return this.#view(patternId, viewId)
   }
 
-  deleteView(patternId: string, viewId: string): void {
+  deleteView(patternId: string, viewId: string, nowIso: string): void {
     this.#requireView(patternId, viewId)
+    rememberDeletion(this.database, 'pattern_view', viewId, nowIso)
     this.database.prepare('DELETE FROM pattern_view WHERE id = ?').run(viewId)
   }
 
@@ -433,6 +434,7 @@ export class PatternRepository {
   deleteRequirement(patternId: string, viewId: string, requirementId: string, nowIso: string): void {
     this.#requireView(patternId, viewId)
     this.#requireRequirement(viewId, requirementId)
+    rememberDeletion(this.database, 'pattern_requirement', requirementId, nowIso)
     this.database.prepare('DELETE FROM pattern_requirement WHERE id = ?').run(requirementId)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
   }
@@ -547,6 +549,7 @@ export class PatternRepository {
 
   deleteStep(patternId: string, stepId: string, nowIso: string): void {
     this.#requireStep(patternId, stepId)
+    rememberDeletion(this.database, 'pattern_step', stepId, nowIso)
     this.database.prepare('DELETE FROM pattern_step WHERE id = ?').run(stepId)
     this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
   }

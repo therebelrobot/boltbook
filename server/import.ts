@@ -90,6 +90,17 @@ const TABLE_FOR_ENTITY_TYPE: Record<string, string> = Object.fromEntries(
 /** Tables whose rows are links rather than records: the union rule applies. */
 const LINK_TABLES = new Set(['tag_link', 'project_cut', 'project_thread', 'project_notion'])
 
+/** Individually deletable child rows carry their own tombstone, separate from their parent record. */
+const CHILD_TOMBSTONE_TYPES = [
+  'fabric_cut',
+  'fabric_swatch',
+  'pattern_file',
+  'pattern_view',
+  'pattern_requirement',
+  'pattern_step',
+  'photo',
+] as const
+
 export interface ImportResult {
   tables: Record<string, number>
   photoCount: number
@@ -298,10 +309,10 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         const ids = deletedIds(database, entityType)
         if (ids.size > 0) skippedIds.set(table, ids)
       }
-      const deletedCuts = deletedIds(database, 'fabric_cut')
-      if (deletedCuts.size > 0) skippedIds.set('fabric_cut', deletedCuts)
-      const deletedPatternFiles = deletedIds(database, 'pattern_file')
-      if (deletedPatternFiles.size > 0) skippedIds.set('pattern_file', deletedPatternFiles)
+      for (const entityType of CHILD_TOMBSTONE_TYPES) {
+        const ids = deletedIds(database, entityType)
+        if (ids.size > 0) skippedIds.set(entityType, ids)
+      }
       mergeTags()
     }
 

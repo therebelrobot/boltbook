@@ -664,7 +664,12 @@ export function createApplication(dependencies: ApplicationDependencies) {
   }
 
   const removePhoto = (context: Context, entityType: PhotoEntityType) => {
-    photos.delete(entityType, context.req.param('entityId') ?? context.req.param('fabricId') ?? '', context.req.param('photoId') ?? '')
+    photos.delete(
+      entityType,
+      context.req.param('entityId') ?? context.req.param('fabricId') ?? '',
+      context.req.param('photoId') ?? '',
+      nowIso(),
+    )
     return context.json({ ok: true })
   }
 
@@ -833,7 +838,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.delete('/api/patterns/:patternId/views/:viewId', (context) => {
-    patterns.deleteView(context.req.param('patternId'), context.req.param('viewId'))
+    patterns.deleteView(context.req.param('patternId'), context.req.param('viewId'), nowIso())
     return context.json({ ok: true })
   })
 

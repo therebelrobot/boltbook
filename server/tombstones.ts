@@ -18,12 +18,17 @@ type Row = Record<string, unknown>
 export type TombstonedType =
   | 'fabric'
   | 'fabric_cut'
+  | 'fabric_swatch'
   | 'pattern'
   | 'pattern_file'
+  | 'pattern_view'
+  | 'pattern_requirement'
+  | 'pattern_step'
   | 'notion'
   | 'thread'
   | 'tool'
   | 'project'
+  | 'photo'
 
 export function rememberDeletion(database: Database, entityType: TombstonedType, id: string, nowIso: string): void {
   database

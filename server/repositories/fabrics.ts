@@ -383,8 +383,9 @@ export class FabricRepository {
 
   deleteSwatch(fabricId: string, swatchId: string, nowIso: string): void {
     this.#require(fabricId)
-    this.#swatch(fabricId, swatchId)
-    this.database.prepare('DELETE FROM fabric_swatch WHERE id = ?').run(swatchId)
+    const swatch = this.#swatch(fabricId, swatchId)
+    rememberDeletion(this.database, 'fabric_swatch', swatch.id, nowIso)
+    this.database.prepare('DELETE FROM fabric_swatch WHERE id = ?').run(swatch.id)
     this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
   }
 
