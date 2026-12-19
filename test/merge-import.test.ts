@@ -489,3 +489,115 @@ test('a mode must be asked for by name', async () => {
   assert.equal((await restore(target, zip, '?mode=nonsense')).status, 400)
   assert.deepEqual(await readJson<unknown[]>(await target.request('/api/fabrics')), [])
 })
+
+test('child rows deleted here stay deleted through a merge: swatch, photo, requirement and step', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string }>(await app.request('/api/fabrics', json({ name: 'Linen' })))
+  const swatch = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${fabric.id}/swatches`, json({ hex: '#112233' })),
+  )
+  const photo = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${fabric.id}/photos`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: new Uint8Array(PIXELS),
+    }),
+  )
+  const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Shirt' })))
+  const view = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A', description: null })),
+  )
+  const requirement = await readJson<{ id: string }>(
+    await app.request(
+      `/api/patterns/${pattern.id}/views/${view.id}/requirements`,
+      json({ role: 'garment', lengthMm: 2000, fabricWidthMm: 1400, note: null }),
+    ),
+  )
+  const step = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/steps`, json({ title: null, text: 'Cut the pieces' })),
+  )
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}/swatches/${swatch.id}`, { method: 'DELETE' })).status, 200)
+  assert.equal((await app.request(`/api/photos/fabric/${fabric.id}/${photo.id}`, { method: 'DELETE' })).status, 200)
+  assert.equal(
+    (await app.request(`/api/patterns/${pattern.id}/views/${view.id}/requirements/${requirement.id}`, { method: 'DELETE' })).status,
+    200,
+  )
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/steps/${step.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(app, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped >= 4, 'the four deleted child rows are reported as skipped')
+  assert.equal(result.imported.fabric_swatch, 0)
+  assert.equal(result.imported.photo, 0)
+  assert.equal(result.imported.pattern_requirement, 0)
+  assert.equal(result.imported.pattern_step, 0)
+
+  const afterFabric = await readJson<{ swatches: unknown[]; photos: unknown[] }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.deepEqual(afterFabric.swatches, [], 'the deleted swatch did not come back')
+  assert.deepEqual(afterFabric.photos, [], 'the deleted photo did not come back')
+  const afterPattern = await readJson<{ steps: unknown[]; views: Array<{ requirements: unknown[] }> }>(
+    await app.request(`/api/patterns/${pattern.id}`),
+  )
+  assert.deepEqual(afterPattern.steps, [], 'the deleted step did not come back')
+  assert.deepEqual(afterPattern.views[0]!.requirements, [], 'the deleted requirement did not come back')
+
+  await restore(app, zip)
+  const restoredFabric = await readJson<{ swatches: unknown[]; photos: unknown[] }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.equal(restoredFabric.swatches.length, 1)
+  assert.equal(restoredFabric.photos.length, 1)
+  const restoredPattern = await readJson<{ steps: unknown[]; views: Array<{ requirements: unknown[] }> }>(
+    await app.request(`/api/patterns/${pattern.id}`),
+  )
+  assert.equal(restoredPattern.steps.length, 1)
+  assert.equal(restoredPattern.views[0]!.requirements.length, 1, 'a replace restore clears the child tombstones')
+})
+
+test('a deleted pattern view stays deleted through a merge, along with its requirements', async () => {
+  const app = await freshApp()
+  const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Shirt' })))
+  const doomed = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A', description: null })),
+  )
+  await app.request(
+    `/api/patterns/${pattern.id}/views/${doomed.id}/requirements`,
+    json({ role: 'garment', lengthMm: 2000, fabricWidthMm: 1400, note: null }),
+  )
+  const kept = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'B', description: null })),
+  )
+  await app.request(
+    `/api/patterns/${pattern.id}/views/${kept.id}/requirements`,
+    json({ role: 'lining', lengthMm: 1000, fabricWidthMm: 1400, note: null }),
+  )
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/views/${doomed.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(app, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped >= 2, 'the deleted view and its requirement are skipped')
+  assert.equal(result.imported.pattern_view, 1, 'only the kept view is written')
+  assert.equal(result.imported.pattern_requirement, 1, 'only the kept view’s requirement is written')
+
+  const afterMerge = await readJson<{ views: Array<{ id: string; requirements: unknown[] }> }>(
+    await app.request(`/api/patterns/${pattern.id}`),
+  )
+  assert.deepEqual(afterMerge.views.map((view) => view.id), [kept.id], 'the deleted view did not come back')
+  assert.equal(afterMerge.views[0]!.requirements.length, 1, 'the kept view keeps its own requirement')
+
+  await restore(app, zip)
+  const afterReplace = await readJson<{ views: Array<{ id: string }> }>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    afterReplace.views.map((view) => view.id).sort(),
+    [doomed.id, kept.id].sort(),
+    'a replace restore brings the deleted view back',
+  )
+})
