@@ -601,3 +601,70 @@ test('a deleted pattern view stays deleted through a merge, along with its requi
     'a replace restore brings the deleted view back',
   )
 })
+
+test('a merge updates a project whose pattern view was deleted here, clearing the reference', async () => {
+  const app = await freshApp()
+  const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Shirt' })))
+  const view = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A', description: null })),
+  )
+  const project = await readJson<{ id: string }>(
+    await app.request('/api/projects', json({ title: 'From the export', patternViewId: view.id })),
+  )
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/views/${view.id}`, { method: 'DELETE' })).status, 200)
+  await app.request(
+    `/api/projects/${project.id}`,
+    put({ title: 'Local edit', patternViewId: null, status: 'sewing' }),
+  )
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(app, zip, '?mode=merge'),
+  )
+  assert.equal(result.imported.project, 1)
+  const after = await readJson<{ title: string; status: string; patternViewId: string | null }>(
+    await app.request(`/api/projects/${project.id}`),
+  )
+  assert.equal(after.title, 'From the export', 'the export still wins for the surviving project')
+  assert.equal(after.status, 'planned')
+  assert.equal(after.patternViewId, null, 'the deleted view is not referenced again')
+  const patternAfter = await readJson<{ views: unknown[] }>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(patternAfter.views, [], 'the deleted view did not come back')
+})
+
+test('a merge updates a swatch whose source photo was deleted here, clearing the reference', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string }>(await app.request('/api/fabrics', json({ name: 'Linen' })))
+  const photo = await readJson<{ id: string }>(
+    await app.request(`/api/fabrics/${fabric.id}/photos`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: new Uint8Array(PIXELS),
+    }),
+  )
+  const swatch = await readJson<{ id: string }>(
+    await app.request(
+      `/api/fabrics/${fabric.id}/swatches`,
+      json({ hex: '#112233', name: 'Forest', sourcePhotoId: photo.id }),
+    ),
+  )
+  const zip = await exportZip(app)
+
+  assert.equal((await app.request(`/api/photos/fabric/${fabric.id}/${photo.id}`, { method: 'DELETE' })).status, 200)
+  await app.request(`/api/fabrics/${fabric.id}/swatches/${swatch.id}`, put({ name: 'Local edit' }))
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(app, zip, '?mode=merge'),
+  )
+  assert.equal(result.imported.fabric_swatch, 1)
+  assert.equal(result.imported.photo, 0)
+  const after = await readJson<{
+    swatches: Array<{ id: string; name: string | null; sourcePhotoId: string | null }>
+    photos: unknown[]
+  }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(after.photos.length, 0, 'the deleted photo did not come back')
+  assert.equal(after.swatches.length, 1)
+  assert.equal(after.swatches[0]!.name, 'Forest', 'the export still wins for the surviving swatch')
+  assert.equal(after.swatches[0]!.sourcePhotoId, null, 'the deleted photo is not referenced again')
+})
