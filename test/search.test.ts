@@ -116,6 +116,22 @@ test('a notion and a project turn up through a tag alone', async () => {
   )
 })
 
+test('a tag-only match stays in its entity group, before later kinds', async () => {
+  const app = await freshApp()
+  await app.request('/api/fabrics', json({ name: 'Shirt cotton', fibre: 'cotton' }))
+  await app.request('/api/fabrics', json({ name: 'Plain linen', tags: ['shirt'] }))
+  await app.request('/api/projects', json({ title: 'Undone hemming', notes: 'shirt' }))
+
+  const hits = await readJson<Hit[]>(await app.request('/api/search?q=shirt'))
+  assert.deepEqual(hits.map((h) => [h.type, h.title]), [
+    ['fabric', 'Shirt cotton'],
+    ['fabric', 'Plain linen'],
+    ['project', 'Undone hemming'],
+  ])
+  assert.equal(hits[1]!.snippet, 'tags: shirt')
+  assert.equal(hits[2]!.snippet, '[shirt]')
+})
+
 test('a tag with a space stays one name in the search snippet', async () => {
   const app = await freshApp()
   await app.request('/api/notions', json({ name: 'Plain buttons', tags: ['light green', 'vintage sewing'] }))
