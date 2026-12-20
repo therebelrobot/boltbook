@@ -29,6 +29,7 @@ export type TombstonedType =
   | 'tool'
   | 'project'
   | 'photo'
+  | 'tag'
 
 export function rememberDeletion(database: Database, entityType: TombstonedType, id: string, nowIso: string): void {
   database

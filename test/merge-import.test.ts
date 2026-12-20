@@ -618,7 +618,6 @@ test('a merge updates a project whose pattern view was deleted here, clearing th
     `/api/projects/${project.id}`,
     put({ title: 'Local edit', patternViewId: null, status: 'sewing' }),
   )
-
   const result = await readJson<MergeResult & { imported: Record<string, number> }>(
     await restore(app, zip, '?mode=merge'),
   )
@@ -667,4 +666,77 @@ test('a merge updates a swatch whose source photo was deleted here, clearing the
   assert.equal(after.swatches.length, 1)
   assert.equal(after.swatches[0]!.name, 'Forest', 'the export still wins for the surviving swatch')
   assert.equal(after.swatches[0]!.sourcePhotoId, null, 'the deleted photo is not referenced again')
+})
+
+test('a tag deleted here stays deleted through a merge, and a replace brings it back', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string; tags: string[] }>(
+    await app.request('/api/fabrics', json({ name: 'Linen', tags: ['linen', 'summer'] })),
+  )
+  const zip = await exportZip(app)
+
+  const tags = await readJson<Array<{ id: string; name: string }>>(await app.request('/api/tags'))
+  const linen = tags.find((tag) => tag.name === 'linen')!
+  assert.equal((await app.request(`/api/tags/${linen.id}`, { method: 'DELETE' })).status, 200)
+
+  const result = await readJson<MergeResult & { imported: Record<string, number> }>(
+    await restore(app, zip, '?mode=merge'),
+  )
+  assert.ok(result.skipped >= 1, 'the deleted tag is skipped')
+  assert.equal(result.imported.tag_link, 1, 'only the link to the surviving tag is written')
+
+  const afterMerge = await readJson<Array<{ name: string; usageCount: number }>>(await app.request('/api/tags'))
+  assert.deepEqual(afterMerge.map((tag) => tag.name), ['summer'])
+  const fabricAfterMerge = await readJson<{ tags: string[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(fabricAfterMerge.tags, ['summer'], 'the deleted tag is not re-linked')
+
+  await restore(app, zip)
+  const afterReplace = await readJson<Array<{ name: string }>>(await app.request('/api/tags'))
+  assert.deepEqual(afterReplace.map((tag) => tag.name).sort(), ['linen', 'summer'], 'a replace clears the tag tombstone')
+  const fabricAfterReplace = await readJson<{ tags: string[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(fabricAfterReplace.tags.sort(), ['linen', 'summer'])
+})
+
+test('a tag merged away here stays gone through a merge', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string }>(
+    await app.request('/api/fabrics', json({ name: 'Linen', tags: ['linnen', 'linen'] })),
+  )
+  const zip = await exportZip(app)
+
+  const tags = await readJson<Array<{ id: string; name: string }>>(await app.request('/api/tags'))
+  const source = tags.find((tag) => tag.name === 'linnen')!
+  const target = tags.find((tag) => tag.name === 'linen')!
+  assert.equal((await app.request(`/api/tags/${source.id}/merge`, json({ into: target.id }))).status, 200)
+
+  const result = await readJson<MergeResult>(await restore(app, zip, '?mode=merge'))
+  assert.ok(result.skipped >= 1, 'the retired source tag is skipped')
+
+  const afterMerge = await readJson<Array<{ name: string; usageCount: number }>>(await app.request('/api/tags'))
+  assert.deepEqual(afterMerge.map((tag) => tag.name), ['linen'])
+  assert.equal(afterMerge[0]!.usageCount, 1, 'the fabric is not linked back to the retired tag')
+  const fabricAfterMerge = await readJson<{ tags: string[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(fabricAfterMerge.tags, ['linen'])
+})
+
+test('a deleted tag re-created locally by name still receives an export’s links', async () => {
+  const app = await freshApp()
+  const fabric = await readJson<{ id: string }>(
+    await app.request('/api/fabrics', json({ name: 'Linen', tags: ['linen'] })),
+  )
+  const zip = await exportZip(app)
+
+  const [tag] = await readJson<Array<{ id: string }>>(await app.request('/api/tags'))
+  assert.equal((await app.request(`/api/tags/${tag!.id}`, { method: 'DELETE' })).status, 200)
+  await app.request('/api/fabrics', json({ name: 'Cotton', tags: ['linen'] }))
+
+  const result = await readJson<MergeResult>(await restore(app, zip, '?mode=merge'))
+  assert.equal(result.skipped, 0, 'the local tag with that name is matched, not skipped')
+
+  const afterMerge = await readJson<Array<{ name: string; usageCount: number }>>(await app.request('/api/tags'))
+  assert.equal(afterMerge.length, 1)
+  assert.equal(afterMerge[0]!.name, 'linen')
+  assert.equal(afterMerge[0]!.usageCount, 2, 'both fabrics share the re-created tag')
+  const fabricAfterMerge = await readJson<{ tags: string[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(fabricAfterMerge.tags, ['linen'])
 })
