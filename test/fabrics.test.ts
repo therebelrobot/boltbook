@@ -64,6 +64,26 @@ test('a cut cannot keep more than it was bought as', async () => {
   assert.equal(response.status, 400)
 })
 
+test('a non-object JSON body cannot clear a cut', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' }, { lengthMm: 2000 })
+
+  for (const body of ['null', '[]', '"oops"', '{not json']) {
+    const response = await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+    assert.equal(response.status, 400, body)
+    assert.equal((await readJson<{ error: string }>(response)).error, 'invalid_request')
+  }
+
+  const unchanged = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.equal(unchanged.cuts[0]!.lengthMm, 2000)
+})
+
 test('replace changes fields and keeps identity', async () => {
   const app = await freshApp()
   const fabric = await fabricWithCut(app, { name: 'Poplin' }, { lengthMm: 2000 })

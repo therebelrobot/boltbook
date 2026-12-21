@@ -134,6 +134,39 @@ test('two cuts of one fabric can be allocated together', async () => {
   )
 })
 
+test('a malformed allocations body is refused and leaves the allocations unchanged', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const project = await makeProject(app)
+  const saved = await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({ fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 500 }] }),
+  )
+  assert.equal(saved.status, 200)
+
+  for (const body of [
+    'null',
+    '[]',
+    '"text"',
+    '{not json',
+    JSON.stringify({ fabrics: 'not-an-array' }),
+    JSON.stringify({ threads: 5 }),
+    JSON.stringify({ fabrics: [null] }),
+  ]) {
+    const response = await app.request(`/api/projects/${project.id}/allocations`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+    assert.equal(response.status, 400, body)
+    assert.equal((await readJson<{ error: string }>(response)).error, 'invalid_request')
+
+    const reloaded = await readJson<Project>(await app.request(`/api/projects/${project.id}`))
+    assert.equal(reloaded.allocations.fabrics.length, 1, `allocations were kept for ${body}`)
+    assert.equal(reloaded.allocations.fabrics[0]!.lengthMmUsed, 500)
+  }
+})
+
 test('a shortfall line says when the cut has no wash recorded', async () => {
   const app = await freshApp()
   const unwashed = await makeFabric(app, { lengthMm: 2000 })

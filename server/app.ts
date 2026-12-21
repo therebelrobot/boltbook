@@ -124,6 +124,13 @@ const NOTION_KINDS: readonly NotionKind[] = ['button', 'zipper', 'interfacing', 
 const TOOL_CATEGORIES: readonly ToolCategory[] = ['cutting', 'measuring', 'pressing', 'machine', 'marking', 'needles_pins', 'other']
 const PROJECT_STATUSES: readonly ProjectStatus[] = ['planned', 'cutting', 'sewing', 'done', 'abandoned']
 
+/** The allocation body's shape before imperial measure names are normalised. */
+const rawAllocationsInputSchema = z.object({
+  fabrics: z.array(z.record(z.string(), z.unknown())).default([]),
+  threads: z.array(z.record(z.string(), z.unknown())).default([]),
+  notions: z.array(z.record(z.string(), z.unknown())).default([]),
+})
+
 /** Photos are downscaled in the browser before upload; these are the last line of defence. */
 const ALLOWED_PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024
@@ -236,8 +243,22 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.json({ error: 'rate_limited', message: 'Too many attempts. Try again shortly.', retryAfterSeconds }, 429)
   }
 
+  /** A JSON request body must be an object; arrays, null and primitives are refused. */
+  const readJsonObject = async (context: Context): Promise<Record<string, unknown>> => {
+    let body: unknown
+    try {
+      body = await context.req.json()
+    } catch {
+      throw new RecordValidationError('The request body must be valid JSON.')
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      throw new RecordValidationError('The request body must be a JSON object.')
+    }
+    return body as Record<string, unknown>
+  }
+
   const readJsonBody = async <Schema extends z.ZodType>(context: Context, schema: Schema): Promise<z.infer<Schema>> =>
-    schema.parse(await context.req.json().catch(() => ({})))
+    schema.parse(await readJsonObject(context))
 
   /** Reads a body, converting any imperial measure fields to canonical metric first. */
   const readMeasuredBody = async <Schema extends z.ZodType>(
@@ -245,7 +266,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
     schema: Schema,
     specs: readonly MeasureSpec[],
   ): Promise<z.infer<Schema>> => {
-    const raw = (await context.req.json().catch(() => ({}))) as Record<string, unknown>
+    const raw = await readJsonObject(context)
     return schema.parse(normalizeMeasures(raw, specs))
   }
 
@@ -1022,15 +1043,11 @@ export function createApplication(dependencies: ApplicationDependencies) {
   })
 
   app.put('/api/projects/:projectId/allocations', async (context) => {
-    const raw = (await context.req.json().catch(() => ({}))) as {
-      fabrics?: Array<Record<string, unknown>>
-      threads?: Array<Record<string, unknown>>
-      notions?: Array<Record<string, unknown>>
-    }
+    const raw = rawAllocationsInputSchema.parse(await readJsonObject(context))
     const input = allocationsInputSchema.parse({
-      fabrics: (raw.fabrics ?? []).map((entry) => normalizeMeasures(entry, FABRIC_ALLOCATION_MEASURES)),
-      threads: (raw.threads ?? []).map((entry) => normalizeMeasures(entry, THREAD_ALLOCATION_MEASURES)),
-      notions: raw.notions ?? [],
+      fabrics: raw.fabrics.map((entry) => normalizeMeasures(entry, FABRIC_ALLOCATION_MEASURES)),
+      threads: raw.threads.map((entry) => normalizeMeasures(entry, THREAD_ALLOCATION_MEASURES)),
+      notions: raw.notions,
     })
     return context.json(presentProject(projects.setAllocations(context.req.param('projectId'), input, nowIso()), unitsOf(context)))
   })
