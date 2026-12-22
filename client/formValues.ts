@@ -57,3 +57,25 @@ export function coerceField(
   // Text stays text.
   return value.trim()
 }
+
+/**
+ * The payload a form submit sends. PUT replaces the whole record, so an edit
+ * starts from the stored record and lets the form override the fields it
+ * shows. Fields the form does not present — a fabric or pattern's `source`,
+ * a thread or tool's cost and acquisition date, a project's `patternViewId` —
+ * would otherwise be omitted and reset to null by the server.
+ */
+export function formPayload(
+  fields: readonly FieldSpec[],
+  values: Record<string, FormValue>,
+  record: Record<string, unknown> | null,
+  unit: LengthUnit,
+): Record<string, unknown> {
+  const payload: Record<string, unknown> = record ? { ...record } : {}
+  for (const spec of fields) {
+    const fallback: FormValue = spec.kind === 'boolean' ? false : spec.kind === 'tags' ? [] : ''
+    const value = values[spec.name] ?? fallback
+    payload[spec.name] = coerceField(spec, value, record, unit)
+  }
+  return payload
+}
