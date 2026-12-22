@@ -173,3 +173,17 @@ export function cropScale(crop: CropRect, maximumEdge: number): number {
   const longest = Math.max(crop.width, crop.height)
   return longest <= 0 ? 1 : Math.min(1, maximumEdge / longest)
 }
+
+/** A click in a displayed image's bounding box, as a pixel in the image itself. */
+export function pointInImage(
+  clientX: number,
+  clientY: number,
+  bounds: { left: number; top: number; width: number; height: number },
+  imageWidth: number,
+  imageHeight: number,
+): { x: number; y: number } {
+  return {
+    x: Math.floor(((clientX - bounds.left) / bounds.width) * imageWidth),
+    y: Math.floor(((clientY - bounds.top) / bounds.height) * imageHeight),
+  }
+}
