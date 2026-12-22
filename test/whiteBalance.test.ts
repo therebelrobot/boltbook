@@ -94,6 +94,30 @@ test('a tapped neutral lands on sliders that reproduce it', () => {
   }
 })
 
+test('a cast whose correction exposure is not 1 still lands on sliders that neutralise it', () => {
+  // The temperature inverse must not scale with the average gain: a brighter
+  // correction (exposure > 1) otherwise asks for a temperature that is too
+  // large, and the preview keeps a cast on the patch the person tapped.
+  for (const patch of [
+    [110, 215, 210],
+    [150, 110, 80],
+    [80, 110, 150],
+    [210, 180, 150],
+  ] as Array<[number, number, number]>) {
+    const gains = neutralGains(patch)
+    const roundTripped = gainsFrom(inputFromGains(gains))
+    assert.ok(Math.abs(roundTripped.red - gains.red) < 0.02, `red ${roundTripped.red} vs ${gains.red}`)
+    assert.ok(Math.abs(roundTripped.green - gains.green) < 0.02, `green ${roundTripped.green} vs ${gains.green}`)
+    assert.ok(Math.abs(roundTripped.blue - gains.blue) < 0.02, `blue ${roundTripped.blue} vs ${gains.blue}`)
+
+    const corrected = applyGains(patch, roundTripped)
+    assert.ok(
+      Math.max(...corrected) - Math.min(...corrected) <= 1,
+      `${patch.join(',')} corrected to ${corrected.join(',')}`,
+    )
+  }
+})
+
 test('applying gains clamps rather than wrapping', () => {
   assert.deepEqual(applyGains([250, 250, 250], { red: 2, green: 2, blue: 2 }), [255, 255, 255])
   assert.deepEqual(applyGains([5, 5, 5], { red: 0.25, green: 0.25, blue: 0.25 }), [1, 1, 1])
