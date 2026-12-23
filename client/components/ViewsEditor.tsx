@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useUnit } from '../unitPreference'
-import { fromStored, toStored, unitLabel } from '../units'
+import { fromStored, toStored, toStoredKeeping, unitLabel } from '../units'
 import { CLOTH_ROLES } from '../../shared/model'
 import type { Pattern, PatternRequirement, PatternView, RequirementRole } from '../../shared/model'
 
@@ -50,8 +50,14 @@ function RequirementRow({
     const nextWidth = overrides.width ?? width
     const nextNote = overrides.note ?? note
 
-    const lengthMm = nextLength.trim() === '' ? null : toStored(parsedNumber(nextLength), 'fabricLength', unit)
-    const fabricWidthMm = nextWidth.trim() === '' ? null : toStored(parsedNumber(nextWidth), 'fabricWidth', unit)
+    const lengthMm =
+      nextLength.trim() === ''
+        ? null
+        : toStoredKeeping(requirement.lengthMm, parsedNumber(nextLength), 'fabricLength', unit)
+    const fabricWidthMm =
+      nextWidth.trim() === ''
+        ? null
+        : toStoredKeeping(requirement.fabricWidthMm, parsedNumber(nextWidth), 'fabricWidth', unit)
     const trimmedNote = nextNote.trim() === '' ? null : nextNote.trim()
 
     // Nothing moved: do not write, so a blur cannot silently re-round a length.

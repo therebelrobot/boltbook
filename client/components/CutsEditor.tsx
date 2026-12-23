@@ -3,7 +3,7 @@ import { api } from '../api'
 import { cutRateMinorPerMetre, priceSummary } from '../pricing'
 import { formatMoney, formatRate } from '../format'
 import { useToast } from './Toast'
-import { formatStored, fromStored, toStored, unitLabel } from '../units'
+import { formatStored, fromStored, toStoredKeeping, unitLabel } from '../units'
 import { shrinkSummary } from '../wash'
 import { useUnit } from '../unitPreference'
 import type { FabricCut } from '../../shared/model'
@@ -121,14 +121,22 @@ function CutRow({ fabricId, cut, canRemove, onChanged, toast }: CutRowProps) {
       await api(`/api/fabrics/${fabricId}/cuts/${cut.id}`, {
         method: 'PUT',
         body: {
-          lengthMm: toNumberOrNull(values.remaining) === null ? null : toStored(toNumberOrNull(values.remaining)!, 'fabricLength', unit),
-          originalLengthMm: toNumberOrNull(values.bought) === null ? null : toStored(toNumberOrNull(values.bought)!, 'fabricLength', unit),
+          lengthMm: toStoredKeeping(cut.lengthMm, toNumberOrNull(values.remaining), 'fabricLength', unit),
+          originalLengthMm: toStoredKeeping(cut.originalLengthMm, toNumberOrNull(values.bought), 'fabricLength', unit),
           costMinor: price === null ? null : Math.round(price * 100),
           currency: values.currency.trim() === '' ? null : values.currency.trim().toUpperCase(),
-          lengthPreWashMm:
-            toNumberOrNull(values.preWash) === null ? null : toStored(toNumberOrNull(values.preWash)!, 'fabricLength', unit),
-          lengthPostWashMm:
-            toNumberOrNull(values.postWash) === null ? null : toStored(toNumberOrNull(values.postWash)!, 'fabricLength', unit),
+          lengthPreWashMm: toStoredKeeping(
+            cut.lengthPreWashMm ?? cut.originalLengthMm,
+            toNumberOrNull(values.preWash),
+            'fabricLength',
+            unit,
+          ),
+          lengthPostWashMm: toStoredKeeping(
+            cut.lengthPostWashMm,
+            toNumberOrNull(values.postWash),
+            'fabricLength',
+            unit,
+          ),
           washedOn: values.washedOn.trim() === '' ? null : values.washedOn.trim(),
           acquiredOn: values.acquiredOn.trim() === '' ? null : values.acquiredOn.trim(),
         },

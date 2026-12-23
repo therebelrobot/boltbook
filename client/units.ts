@@ -48,6 +48,22 @@ export function toStored(value: number | null | undefined, kind: UnitKind, unit:
   return Math.round(value * MM_PER_YARD)
 }
 
+/**
+ * The stored value for a field the user saved, keeping the stored measure when
+ * the field still shows it. Imperial displays two decimals, so re-converting an
+ * untouched 2500 mm shown as 2.73 yd would move it to 2496 mm.
+ */
+export function toStoredKeeping(
+  stored: number | null | undefined,
+  value: number | null | undefined,
+  kind: UnitKind,
+  unit: LengthUnit,
+): number | null {
+  if (value === null || value === undefined) return null
+  if (stored !== null && stored !== undefined && fromStored(stored, kind, unit) === value) return stored
+  return toStored(value, kind, unit)
+}
+
 /** Stored value → the string shown in a list row or a readout. */
 export function formatStored(stored: number | null | undefined, kind: UnitKind, unit: LengthUnit): string {
   if (stored === null || stored === undefined) return '—'
