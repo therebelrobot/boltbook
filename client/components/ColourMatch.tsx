@@ -11,6 +11,7 @@ import {
   neutralGains,
   type WhiteBalanceInput,
 } from '../whiteBalance'
+import { pointInImage } from '../crop'
 import { preparePhoto } from '../photo'
 import type { Rgb } from '../quantise'
 import type { Photo, TaggableType } from '../../shared/model'
@@ -58,6 +59,13 @@ export function ColourMatch({ entityId, photos, onClose, onChanged }: ColourMatc
 
   const pickNeutral = async (event: React.MouseEvent<HTMLImageElement>): Promise<void> => {
     if (!target) return
+    // The synthetic event clears currentTarget once the handler yields, so the
+    // geometry the async sampling needs is captured before the first await.
+    const click = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+      bounds: event.currentTarget.getBoundingClientRect(),
+    }
     setError(null)
     try {
       const response = await fetch(photoUrl(target.entityType as TaggableType, entityId, target.id), {
@@ -73,9 +81,7 @@ export function ColourMatch({ entityId, photos, onClose, onChanged }: ColourMatc
           element.onerror = () => reject(new Error('Could not read that photo.'))
           element.src = url
         })
-        const bounds = event.currentTarget.getBoundingClientRect()
-        const x = Math.floor(((event.clientX - bounds.left) / bounds.width) * image.naturalWidth)
-        const y = Math.floor(((event.clientY - bounds.top) / bounds.height) * image.naturalHeight)
+        const { x, y } = pointInImage(click.clientX, click.clientY, click.bounds, image.naturalWidth, image.naturalHeight)
         const canvas = document.createElement('canvas')
         canvas.width = 1
         canvas.height = 1

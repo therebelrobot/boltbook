@@ -8,6 +8,7 @@ import {
   fullCrop,
   normalizeDegrees,
   normalizeTurns,
+  pointInImage,
   pointInRotatedFrame,
   pointInRotatedFrameAt,
   rotatedFrameSize,
@@ -141,4 +142,11 @@ test('the output scale honours the maximum edge, and never enlarges', () => {
   assert.equal(cropScale({ x: 0, y: 0, width: 4000, height: 2000 }, 2000), 0.5)
   assert.equal(cropScale({ x: 0, y: 0, width: 800, height: 600 }, 2000), 1)
   assert.equal(cropScale({ x: 0, y: 0, width: 800, height: 600 }, 400), 0.5)
+})
+
+test('a click on the displayed image maps to the source pixel under it', () => {
+  const bounds = { left: 16, top: 369.25, width: 398, height: 298.5 }
+  assert.deepEqual(pointInImage(16, 369.25, bounds, 480, 360), { x: 0, y: 0 })
+  assert.deepEqual(pointInImage(215, 518.5, bounds, 480, 360), { x: 240, y: 180 })
+  assert.deepEqual(pointInImage(16 + 398, 369.25 + 298.5, bounds, 480, 360), { x: 480, y: 360 })
 })
