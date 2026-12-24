@@ -117,6 +117,8 @@ export interface ImportResult {
 interface ForeignKey {
   column: string
   parentTable: string
+  /** A nullable reference: the row survives its parent's deletion, with the column cleared. */
+  optional: boolean
 }
 
 export function importExport(database: Database, zip: Buffer, mode: ImportMode = 'replace'): ImportResult {
@@ -159,9 +161,16 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
   const foreignKeysOf = (table: string): ForeignKey[] => {
     const cached = foreignKeyCache.get(table)
     if (cached) return cached
+    const notNullByColumn = new Map(
+      (database.prepare(`PRAGMA table_info(${table})`).all() as Row[]).map((row) => [
+        String(row.name),
+        Number(row.notnull) === 1,
+      ]),
+    )
     const keys = (database.prepare(`PRAGMA foreign_key_list(${table})`).all() as Row[]).map((row) => ({
       column: String(row.from),
       parentTable: String(row.table),
+      optional: notNullByColumn.get(String(row.from)) === false,
     }))
     foreignKeyCache.set(table, keys)
     return keys
@@ -194,21 +203,35 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
   /** Records this instance has deleted, and the children that go with them. */
   const skippedIds = new Map<string, Set<string>>()
 
-  const isSkipped = (table: string, row: Row): boolean => {
-    const keys = foreignKeysOf(table)
-    for (const key of keys) {
+  /**
+   * A required parent that was deleted here takes its children with it. A
+   * nullable reference is different: the record survives its target's deletion
+   * (the foreign key clears the column to NULL), so a merge must clear the
+   * stale reference and keep the export's row instead of skipping the record.
+   */
+  const hasSkippedRequiredParent = (table: string, row: Row): boolean => {
+    for (const key of foreignKeysOf(table)) {
+      if (key.optional) continue
       const value = row[key.column]
       if (value === null || value === undefined) continue
-      const skippedParents = skippedIds.get(key.parentTable)
-      if (skippedParents?.has(String(value))) return true
+      if (skippedIds.get(key.parentTable)?.has(String(value))) return true
     }
     return false
   }
 
+  const clearSkippedOptionalParents = (table: string, row: Row): void => {
+    for (const key of foreignKeysOf(table)) {
+      if (!key.optional) continue
+      const value = row[key.column]
+      if (value === null || value === undefined) continue
+      if (skippedIds.get(key.parentTable)?.has(String(value))) row[key.column] = null
+    }
+  }
+
   /**
-   * A photo names its parent by type and id, with no foreign key for `isSkipped`
-   * to follow, so a deleted record's photo needs this separate check or it comes
-   * back as an orphan row.
+   * A photo names its parent by type and id, with no foreign key for
+   * `hasSkippedRequiredParent` to follow, so a deleted record's photo needs
+   * this separate check or it comes back as an orphan row.
    */
   const isDeletedEntity = (entityType: unknown, entityId: unknown): boolean => {
     const table = TABLE_FOR_ENTITY_TYPE[String(entityType)]
@@ -226,18 +249,23 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
     ids.add(String(id))
   }
 
-  /** The main loop and every post-loop child section use the same tombstone rule. */
-  const skipChild = (table: string, row: Row): boolean =>
-    mode === 'merge' && (isSkipped(table, row) || isDeletedEntity(row.entity_type, row.entity_id))
-
   const skipRow = (table: string, row: Row): boolean => {
     const id = row.id
     const ownTombstone =
       id !== null && id !== undefined && skippedIds.get(table)?.has(String(id)) === true
-    if (!ownTombstone && !skipChild(table, row)) return false
-    rememberSkipped(table, row)
-    skipped += 1
-    return true
+    if (ownTombstone) {
+      rememberSkipped(table, row)
+      skipped += 1
+      return true
+    }
+    if (mode !== 'merge') return false
+    if (hasSkippedRequiredParent(table, row) || isDeletedEntity(row.entity_type, row.entity_id)) {
+      rememberSkipped(table, row)
+      skipped += 1
+      return true
+    }
+    clearSkippedOptionalParents(table, row)
+    return false
   }
 
   const recordKey = (table: string, row: Row): string => {
@@ -328,11 +356,12 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
             skipped += 1
             continue
           }
-          if (isSkipped(table, row)) {
+          if (hasSkippedRequiredParent(table, row)) {
             rememberSkipped(table, row)
             skipped += 1
             continue
           }
+          clearSkippedOptionalParents(table, row)
         }
         // The tags were merged by name; their links point at the local ids.
         if (mode === 'merge' && table === 'tag') {
