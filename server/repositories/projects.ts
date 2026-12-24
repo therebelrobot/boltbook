@@ -154,6 +154,7 @@ export class ProjectRepository {
   }
 
   create(input: ProjectInput, nowIso: string): Project {
+    this.#assertViewExists(input.patternViewId)
     const id = randomUUID()
     this.database
       .prepare(
@@ -168,6 +169,7 @@ export class ProjectRepository {
 
   replace(id: string, input: ProjectInput, nowIso: string): Project {
     const existing = this.#require(id)
+    this.#assertViewExists(input.patternViewId)
     this.database
       .prepare(
         `UPDATE project SET title = ?, pattern_view_id = ?, status = ?, started_on = ?, finished_on = ?,
@@ -247,6 +249,12 @@ export class ProjectRepository {
   #assertCutExists(cutId: string): void {
     const row = this.database.prepare('SELECT 1 AS present FROM fabric_cut WHERE id = ?').get(cutId) as Row | undefined
     if (!row) throw new RecordValidationError(`No fabric cut with id ${cutId}.`)
+  }
+
+  #assertViewExists(patternViewId: string | null): void {
+    if (patternViewId === null) return
+    const row = this.database.prepare('SELECT 1 AS present FROM pattern_view WHERE id = ?').get(patternViewId) as Row | undefined
+    if (!row) throw new RecordValidationError(`No pattern view with id ${patternViewId}.`)
   }
 
   #consume(projectId: string, nowIso: string): void {

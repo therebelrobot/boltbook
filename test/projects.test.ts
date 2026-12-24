@@ -51,6 +51,33 @@ test('a project needs a title and a known status', async () => {
   assert.equal((await app.request('/api/projects', json({ title: 'X', status: 'napping' }))).status, 400)
 })
 
+test('a project referencing an unknown pattern view is refused, not a server error', async () => {
+  const app = await freshApp()
+  const created = await app.request(
+    '/api/projects',
+    json({ title: 'Bad view', patternViewId: 'missing-view' }),
+  )
+  assert.equal(created.status, 400)
+  assert.equal((await readJson<{ error: string }>(created)).error, 'invalid_request')
+  assert.equal((await readJson<Project[]>(await app.request('/api/projects'))).length, 0)
+
+  const pattern = await readJson<{ id: string }>(await app.request('/api/patterns', json({ name: 'Shirt' })))
+  const view = await readJson<{ id: string }>(
+    await app.request(`/api/patterns/${pattern.id}/views`, json({ label: 'A' })),
+  )
+  const project = await makeProject(app, { patternViewId: view.id })
+  const updated = await app.request(
+    `/api/projects/${project.id}`,
+    put({ title: 'Kept', patternViewId: 'missing-view', status: 'planned' }),
+  )
+  assert.equal(updated.status, 400)
+  const after = await readJson<{ title: string; patternViewId: string | null }>(
+    await app.request(`/api/projects/${project.id}`),
+  )
+  assert.equal(after.title, 'Shirt')
+  assert.equal(after.patternViewId, view.id)
+})
+
 test('allocations attach fabric, thread and notions', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app)

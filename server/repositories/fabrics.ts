@@ -350,6 +350,12 @@ export class FabricRepository {
     this.#require(fabricId)
     const hex = normaliseHex(input.hex)
     if (!hex) throw new RecordValidationError('A swatch must be a #rrggbb colour.')
+    if (input.sourcePhotoId !== null) {
+      const photo = this.database
+        .prepare("SELECT 1 AS present FROM photo WHERE id = ? AND entity_type = 'fabric' AND entity_id = ?")
+        .get(input.sourcePhotoId, fabricId) as Row | undefined
+      if (!photo) throw new RecordValidationError(`No photo ${input.sourcePhotoId} on fabric ${fabricId}.`)
+    }
     const countRow = this.database
       .prepare('SELECT COUNT(*) AS n FROM fabric_swatch WHERE fabric_id = ?')
       .get(fabricId) as Row

@@ -148,6 +148,24 @@ test('a swatch remembers the photo it was read from', async () => {
   assert.equal(reloaded.swatches[0]!.sourcePhotoId, null)
 })
 
+test('a swatch source photo must exist on the same fabric', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' })
+  const other = await fabricWithCut(app, { name: 'Cotton' })
+  const foreignPhoto = await readJson<{ id: string }>(await upload(app, other.id, '?role=swatch'))
+
+  for (const sourcePhotoId of ['missing-photo', foreignPhoto.id]) {
+    const response = await app.request(
+      `/api/fabrics/${fabric.id}/swatches`,
+      json({ hex: '#4e7a4a', sourcePhotoId }),
+    )
+    assert.equal(response.status, 400, `${sourcePhotoId} should be refused`)
+    assert.equal((await readJson<{ error: string }>(response)).error, 'invalid_request')
+  }
+  const reloaded = await readJson<{ swatches: Swatch[] }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(reloaded.swatches.length, 0)
+})
+
 test('deleting the fabric takes its swatches with it', async () => {
   const app = await freshApp()
   const fabric = await fabricWithCut(app, { name: 'Linen' })
