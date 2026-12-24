@@ -3,7 +3,7 @@ import { Sheet } from './Sheet'
 import { TagsField } from './TagsField'
 import { useUnit } from '../unitPreference'
 import { unitLabel } from '../units'
-import { coerceField, displayField, type FormValue } from '../formValues'
+import { displayField, formPayload, type FormValue } from '../formValues'
 import type { FieldSpec } from '../fields'
 
 interface EntitySheetProps {
@@ -37,7 +37,6 @@ export function EntitySheet({ title, fields, record, onSave, onDelete, onClose, 
     event.preventDefault()
     setError(null)
 
-    const payload: Record<string, unknown> = {}
     for (const spec of fields) {
       const fallback: FormValue = spec.kind === 'boolean' ? false : spec.kind === 'tags' ? [] : ''
       const value = values[spec.name] ?? fallback
@@ -45,8 +44,8 @@ export function EntitySheet({ title, fields, record, onSave, onDelete, onClose, 
         setError(`${spec.label} is needed.`)
         return
       }
-      payload[spec.name] = coerceField(spec, value, record, unit)
     }
+    const payload = formPayload(fields, values, record, unit)
 
     setBusy(true)
     try {

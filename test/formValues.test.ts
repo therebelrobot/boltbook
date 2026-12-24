@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coerceField, displayField } from '../client/formValues'
-import type { FieldSpec } from '../client/fields'
+import { coerceField, displayField, formPayload, type FormValue } from '../client/formValues'
+import { FABRIC_FIELDS, type FieldSpec } from '../client/fields'
+import { freshApp, json, put, readJson } from './helpers'
 
 const text: FieldSpec = { name: 'name', label: 'Name', kind: 'text', required: true }
 const note: FieldSpec = { name: 'notes', label: 'Notes', kind: 'textarea' }
@@ -68,4 +69,45 @@ test('displaying a record round-trips through coerce for a text field', () => {
   const shown = displayField(text, record, 'metric')
   assert.equal(shown, 'Washed linen')
   assert.equal(coerceField(text, shown, record, 'metric'), 'Washed linen')
+})
+
+test('an edited record keeps fields the form does not show', () => {
+  const fields: FieldSpec[] = [text]
+  const record = {
+    name: 'Washed linen',
+    source: 'Fabricville',
+    costMinor: 4500,
+    currency: 'USD',
+    acquiredOn: '2026-01-02',
+    patternViewId: 'view-a',
+  }
+  const payload = formPayload(fields, { name: 'Edited linen' }, record, 'metric')
+  assert.equal(payload.name, 'Edited linen')
+  assert.equal(payload.source, 'Fabricville')
+  assert.equal(payload.costMinor, 4500)
+  assert.equal(payload.currency, 'USD')
+  assert.equal(payload.acquiredOn, '2026-01-02')
+  assert.equal(payload.patternViewId, 'view-a')
+})
+
+test('a new record sends only the form fields', () => {
+  const payload = formPayload([text, note], { name: 'New linen', notes: 'soft' }, null, 'metric')
+  assert.deepEqual(payload, { name: 'New linen', notes: 'soft' })
+})
+
+test('a fabric edit built from the fabric form keeps its source', async () => {
+  const app = await freshApp()
+  const created = await readJson<Record<string, unknown>>(
+    await app.request('/api/fabrics', json({ name: 'Washed linen', source: 'Fabricville' })),
+  )
+  const values: Record<string, FormValue> = {}
+  for (const spec of FABRIC_FIELDS) values[spec.name] = displayField(spec, created, 'metric')
+  values.name = 'Edited linen'
+
+  const payload = formPayload(FABRIC_FIELDS, values, created, 'metric')
+  const response = await app.request(`/api/fabrics/${created.id}`, put(payload))
+  assert.equal(response.status, 200)
+  const updated = await readJson<{ name: string; source: string | null }>(response)
+  assert.equal(updated.name, 'Edited linen')
+  assert.equal(updated.source, 'Fabricville')
 })
