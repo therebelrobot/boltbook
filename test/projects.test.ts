@@ -420,6 +420,59 @@ test('a done project with only unknown amounts is consumed when an amount is app
   )
 })
 
+test('consuming a project leaves unmeasured stash amounts unknown, not zero', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Unmeasured linen' })
+  const thread = await readJson<{ id: string }>(await app.request('/api/threads', json({ name: 'Unmeasured thread' })))
+  const notion = await readJson<{ id: string }>(await app.request('/api/notions', json({ name: 'Unmeasured buttons' })))
+  const project = await makeProject(app, { title: 'Unmeasured shirt' })
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }],
+      threads: [{ threadId: thread.id, lengthMUsed: 100 }],
+      notions: [{ notionId: notion.id, quantityUsed: 5 }],
+    }),
+  )
+  await app.request(`/api/projects/${project.id}`, put({ title: 'Unmeasured shirt', status: 'done' }))
+
+  const finished = await readJson<Project>(await app.request(`/api/projects/${project.id}`))
+  assert.equal(finished.consumed, false, 'nothing was decremented, so the project is not consumed')
+  const fabricAfter = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(fabricAfter.cuts[0]!.lengthMm, null)
+  const threadAfter = await readJson<{ lengthM: number | null }>(await app.request(`/api/threads/${thread.id}`))
+  assert.equal(threadAfter.lengthM, null)
+  const notionAfter = await readJson<{ quantity: number | null }>(await app.request(`/api/notions/${notion.id}`))
+  assert.equal(notionAfter.quantity, null)
+})
+
+test('consuming a project decrements known amounts and leaves unknown ones unknown', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const thread = await readJson<{ id: string }>(await app.request('/api/threads', json({ name: 'Unmeasured thread' })))
+  const notion = await readJson<{ id: string }>(await app.request('/api/notions', json({ name: 'Buttons', quantity: 10 })))
+  const project = await makeProject(app, { title: 'Mixed shirt' })
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }],
+      threads: [{ threadId: thread.id, lengthMUsed: 100 }],
+      notions: [{ notionId: notion.id, quantityUsed: 4 }],
+    }),
+  )
+  await app.request(`/api/projects/${project.id}`, put({ title: 'Mixed shirt', status: 'done' }))
+
+  assert.equal((await readJson<Project>(await app.request(`/api/projects/${project.id}`))).consumed, true)
+  const fabricAfter = await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.equal(fabricAfter.cuts[0]!.lengthMm, 500)
+  const threadAfter = await readJson<{ lengthM: number | null }>(await app.request(`/api/threads/${thread.id}`))
+  assert.equal(threadAfter.lengthM, null)
+  const notionAfter = await readJson<{ quantity: number | null }>(await app.request(`/api/notions/${notion.id}`))
+  assert.equal(notionAfter.quantity, 6)
+})
+
 test('deleting a project removes its allocations', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app)

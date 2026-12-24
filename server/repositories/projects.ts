@@ -264,12 +264,12 @@ export class ProjectRepository {
       .prepare('SELECT cut_id, length_mm_used FROM project_cut WHERE project_id = ?')
       .all(projectId) as Row[]
     const decrementCut = this.database.prepare(
-      'UPDATE fabric_cut SET length_mm = MAX(0, COALESCE(length_mm, 0) - ?), updated_at = ? WHERE id = ?',
+      'UPDATE fabric_cut SET length_mm = MAX(0, length_mm - ?), updated_at = ? WHERE id = ? AND length_mm IS NOT NULL',
     )
     for (const row of fabricRows) {
       if (row.length_mm_used !== null && row.length_mm_used !== undefined) {
-        decrementCut.run(Number(row.length_mm_used), nowIso, String(row.cut_id))
-        consumedSomething = true
+        const result = decrementCut.run(Number(row.length_mm_used), nowIso, String(row.cut_id))
+        if (Number(result.changes) > 0) consumedSomething = true
       }
     }
 
@@ -277,12 +277,12 @@ export class ProjectRepository {
       .prepare('SELECT thread_id, length_m_used FROM project_thread WHERE project_id = ?')
       .all(projectId) as Row[]
     const decrementThread = this.database.prepare(
-      'UPDATE thread SET length_m = MAX(0, COALESCE(length_m, 0) - ?) WHERE id = ?',
+      'UPDATE thread SET length_m = MAX(0, length_m - ?) WHERE id = ? AND length_m IS NOT NULL',
     )
     for (const row of threadRows) {
       if (row.length_m_used !== null && row.length_m_used !== undefined) {
-        decrementThread.run(Number(row.length_m_used), String(row.thread_id))
-        consumedSomething = true
+        const result = decrementThread.run(Number(row.length_m_used), String(row.thread_id))
+        if (Number(result.changes) > 0) consumedSomething = true
       }
     }
 
@@ -290,12 +290,12 @@ export class ProjectRepository {
       .prepare('SELECT notion_id, quantity_used FROM project_notion WHERE project_id = ?')
       .all(projectId) as Row[]
     const decrementNotion = this.database.prepare(
-      'UPDATE notion SET quantity = MAX(0, COALESCE(quantity, 0) - ?) WHERE id = ?',
+      'UPDATE notion SET quantity = MAX(0, quantity - ?) WHERE id = ? AND quantity IS NOT NULL',
     )
     for (const row of notionRows) {
       if (row.quantity_used !== null && row.quantity_used !== undefined) {
-        decrementNotion.run(Number(row.quantity_used), String(row.notion_id))
-        consumedSomething = true
+        const result = decrementNotion.run(Number(row.quantity_used), String(row.notion_id))
+        if (Number(result.changes) > 0) consumedSomething = true
       }
     }
 
