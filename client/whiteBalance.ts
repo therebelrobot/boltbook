@@ -57,7 +57,7 @@ export function gainsFrom(input: WhiteBalanceInput): WhiteBalanceGains {
 export function inputFromGains(gains: WhiteBalanceGains): WhiteBalanceInput {
   const exposure = Math.min(2, Math.max(0.5, (gains.red + gains.green + gains.blue) / 3))
   const redBlue = gains.red + gains.blue
-  const temperature = redBlue === 0 ? 0 : Math.min(1, Math.max(-1, (2 * exposure * (gains.red - gains.blue)) / (0.7 * redBlue)))
+  const temperature = redBlue === 0 ? 0 : Math.min(1, Math.max(-1, (2 * (gains.red - gains.blue)) / (0.7 * redBlue)))
   const tint = Math.min(1, Math.max(-1, (gains.green / exposure - 1) / 0.25))
   return { temperature, tint, exposure }
 }
