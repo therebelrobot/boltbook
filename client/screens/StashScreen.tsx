@@ -13,6 +13,7 @@ import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
 import { STASH_KINDS } from '../fields'
 import type { StashKindConfig } from '../fields'
+import { parseStashRoute } from '../stashRoute'
 import { CLOTH_ROLES } from '../../shared/model'
 import type { FabricRole, Photo, Tag } from '../../shared/model'
 
@@ -155,9 +156,6 @@ function storable(record: Record_): Record_ {
   return copy
 }
 
-const isClothRole = (value: string | undefined): value is FabricRole =>
-  value !== undefined && (CLOTH_ROLES as readonly string[]).includes(value)
-
 export function StashScreen() {
   // Which kind, which tag and which role are part of the address, so Back
   // returns to the list exactly as it was left and a filtered list is linkable.
@@ -165,24 +163,14 @@ export function StashScreen() {
   // older link with a bare tag in the first segment still reads as that tag.
   const route = useRoute()
   const kind: Kind = KINDS.some((entry) => entry.key === route.id) ? (route.id as Kind) : 'fabric'
-  const [first, second, third] = route.rest
   // The third segment is a hex colour: "show me cloth like this" (v2-plan §18).
-  const colourFilter = third !== undefined && third !== '' ? third : null
-  const roleFilter: FabricRole | null = isClothRole(first) ? first : null
-  const tagFilter: string | null = isClothRole(first)
-    ? second !== undefined && second !== 'all'
-      ? second
-      : null
-    : first !== undefined && first !== 'all'
-      ? first
-      : null
+  const { role: roleFilter, tag: tagFilter, colour: colourFilter } = parseStashRoute(route.rest)
   const go = (next: { kind?: Kind; tag?: string | null; role?: FabricRole | null; colour?: string | null }): void => {
     const nextKind = next.kind ?? kind
     const nextTag = next.tag === undefined ? tagFilter : next.tag
     const nextRole = next.role === undefined ? roleFilter : next.role
     const nextColour = next.colour === undefined ? colourFilter : next.colour
-    // Role first so a tag-only link stays a single segment (`#/stash/notion/jeans`);
-    // a colour adds the third.
+    // Role then tag, padding an unset one with `all` so a colour stays third.
     const segments = nextRole || nextTag || nextColour ? [nextRole ?? 'all', nextTag ?? 'all'] : []
     if (nextColour) segments.push(nextColour)
     navigate('stash', nextKind, ...segments)
