@@ -22,6 +22,15 @@ export function tokensOf(query: string): string[] {
   return query.match(/[\p{L}\p{N}]+/gu) ?? []
 }
 
+const TYPE_RANK: Record<SearchHit['type'], number> = {
+  fabric: 0,
+  pattern: 1,
+  thread: 2,
+  tool: 3,
+  notion: 4,
+  project: 5,
+}
+
 /**
  * Ranked search across every indexed entity, plus a pass over the tags.
  *
@@ -123,7 +132,7 @@ export function searchAll(database: Database, query: string, limit = 25): Search
     })),
   ]
 
-  // Tag matches, appended to their group and de-duplicated against the FTS hits.
+  // Tag matches, grouped with the FTS hits for the same entity and de-duplicated.
   if (tokens.length > 0) {
     const tags = new TagsRepository(database)
     const alreadySeen = new Set(hits.map((hit) => `${hit.type}:${hit.id}`))
@@ -196,5 +205,7 @@ export function searchAll(database: Database, query: string, limit = 25): Search
     )
   }
 
-  return hits
+  // Tag matches were collected after every FTS pass, so sort them back into
+  // their entity groups; the sort is stable, keeping FTS hits before tag hits.
+  return hits.sort((left, right) => TYPE_RANK[left.type] - TYPE_RANK[right.type])
 }
