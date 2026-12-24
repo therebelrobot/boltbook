@@ -10,7 +10,7 @@ import {
   presentShortfallLines,
   toImperial,
 } from '../server/units'
-import { formatStored, fromStored, toStored } from '../client/units'
+import { formatStored, fromStored, toStored, toStoredKeeping } from '../client/units'
 
 test('units parse, defaulting to metric', () => {
   assert.equal(parseUnits(undefined), 'metric')
@@ -78,6 +78,20 @@ test('shortfall lines carry their unit when imperial', () => {
   // A count is not a length, so it is left alone.
   assert.equal(imperial.lines[1]!.short, 0)
   assert.equal(imperial.lines[1]!.unit, null)
+})
+
+test('saving an untouched cut or requirement keeps its stored measure', () => {
+  // 995 mm shows as 1.09 yd and reconverting alone would store 997 mm.
+  assert.equal(fromStored(995, 'fabricLength', 'imperial'), 1.09)
+  assert.equal(toStored(1.09, 'fabricLength', 'imperial'), 997)
+  assert.equal(toStoredKeeping(995, 1.09, 'fabricLength', 'imperial'), 995)
+  assert.equal(toStoredKeeping(2000, 2.19, 'fabricLength', 'imperial'), 2000)
+  assert.equal(toStoredKeeping(1400, 55.12, 'fabricWidth', 'imperial'), 1400)
+  assert.equal(toStoredKeeping(2500, 2500, 'fabricLength', 'metric'), 2500)
+  // A length the user actually changed still converts normally.
+  assert.equal(toStoredKeeping(995, 3, 'fabricLength', 'imperial'), 2743)
+  assert.equal(toStoredKeeping(null, 1.09, 'fabricLength', 'imperial'), 997)
+  assert.equal(toStoredKeeping(995, null, 'fabricLength', 'imperial'), null)
 })
 
 test('the client agrees with the server about conversion', () => {
