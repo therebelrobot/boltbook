@@ -97,6 +97,37 @@ test('a step is removed, and the pattern still reads', async () => {
   )
 })
 
+test('deleting a step renumbers the rest and the next step stays contiguous', async () => {
+  const app = await freshApp()
+  const pattern = await makePattern(app)
+  const one = await readJson<Step>(await addStep(app, pattern.id, { title: null, text: 'One' }))
+  const two = await readJson<Step>(await addStep(app, pattern.id, { title: null, text: 'Two' }))
+  const three = await readJson<Step>(await addStep(app, pattern.id, { title: null, text: 'Three' }))
+
+  assert.equal((await app.request(`/api/patterns/${pattern.id}/steps/${one.id}`, { method: 'DELETE' })).status, 200)
+  let reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    reloaded.steps.map((step) => step.id),
+    [two.id, three.id],
+  )
+  assert.deepEqual(
+    reloaded.steps.map((step) => step.position),
+    [0, 1],
+  )
+
+  const four = await readJson<Step>(await addStep(app, pattern.id, { title: null, text: 'Four' }))
+  assert.equal(four.position, 2)
+  reloaded = await readJson<Pattern>(await app.request(`/api/patterns/${pattern.id}`))
+  assert.deepEqual(
+    reloaded.steps.map((step) => step.text),
+    ['Two', 'Three', 'Four'],
+  )
+  assert.deepEqual(
+    reloaded.steps.map((step) => step.position),
+    [0, 1, 2],
+  )
+})
+
 test('an empty step is refused, and a missing pattern or step is a 404', async () => {
   const app = await freshApp()
   const pattern = await makePattern(app)
