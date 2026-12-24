@@ -549,9 +549,23 @@ export class PatternRepository {
 
   deleteStep(patternId: string, stepId: string, nowIso: string): void {
     this.#requireStep(patternId, stepId)
-    rememberDeletion(this.database, 'pattern_step', stepId, nowIso)
-    this.database.prepare('DELETE FROM pattern_step WHERE id = ?').run(stepId)
-    this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+    this.database.exec('BEGIN')
+    try {
+      rememberDeletion(this.database, 'pattern_step', stepId, nowIso)
+      this.database.prepare('DELETE FROM pattern_step WHERE id = ?').run(stepId)
+      // Close the gap the delete leaves, keeping the remaining order — both the
+      // editor and addStep read `position`, so a gap would misnumber both.
+      const rows = this.database
+        .prepare('SELECT id FROM pattern_step WHERE pattern_id = ? ORDER BY position ASC, rowid ASC')
+        .all(patternId) as Row[]
+      const update = this.database.prepare('UPDATE pattern_step SET position = ?, updated_at = ? WHERE id = ?')
+      rows.forEach((row, position) => update.run(position, nowIso, String(row.id)))
+      this.database.prepare('UPDATE pattern SET updated_at = ? WHERE id = ?').run(nowIso, patternId)
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
   }
 
   /** Swap a step with its neighbour and renumber, so positions stay contiguous. */
