@@ -25,6 +25,24 @@ export interface Size {
   height: number
 }
 
+/** A crop stated as fractions of the turned frame, independent of preview resolution. */
+export interface FrameFraction {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Resolve a frame-relative crop into pixels of the given frame. */
+export function cropFromFractions(fractions: FrameFraction, frame: Size): CropRect {
+  return {
+    x: fractions.x * frame.width,
+    y: fractions.y * frame.height,
+    width: fractions.width * frame.width,
+    height: fractions.height * frame.height,
+  }
+}
+
 export interface SourcePlacement {
   /** Where the source's top-left goes, in rotated-source pixels. */
   originX: number

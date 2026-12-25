@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   centredAspect,
   clampCrop,
+  cropFromFractions,
   cropScale,
   fitAspect,
   fullCrop,
@@ -16,6 +17,7 @@ import {
   rotatedSize,
   sourcePlacement,
 } from '../client/crop'
+import { resolvePhotoCrop } from '../client/photo'
 
 /**
  * Crop and quarter-turn geometry (v2-plan §13). The canvas maths is impossible
@@ -149,4 +151,34 @@ test('a click on the displayed image maps to the source pixel under it', () => {
   assert.deepEqual(pointInImage(16, 369.25, bounds, 480, 360), { x: 0, y: 0 })
   assert.deepEqual(pointInImage(215, 518.5, bounds, 480, 360), { x: 240, y: 180 })
   assert.deepEqual(pointInImage(16 + 398, 369.25 + 298.5, bounds, 480, 360), { x: 480, y: 360 })
+})
+
+test('a frame-relative crop resolves against the full-resolution source, not the preview', () => {
+  // The cropper previews a 1500×2000 photo at 1050×1400 (maximumEdge 1400).
+  // Its crop box is fractions of the preview frame; the saved crop must be
+  // fractions of the source frame.
+  const sourceFrame = { width: 1500, height: 2000 }
+  const previewFrame = { width: 1050, height: 1400 }
+  const full = { x: 0, y: 0, width: 1, height: 1 }
+  assert.deepEqual(resolvePhotoCrop({ cropFraction: full }, sourceFrame), {
+    x: 0,
+    y: 0,
+    width: 1500,
+    height: 2000,
+  })
+  assert.deepEqual(cropFromFractions(full, previewFrame), { x: 0, y: 0, width: 1050, height: 1400 })
+
+  const square = { x: 0.25, y: 0.1, width: 0.5, height: 0.4 }
+  assert.deepEqual(resolvePhotoCrop({ cropFraction: square }, sourceFrame), {
+    x: 375,
+    y: 200,
+    width: 750,
+    height: 800,
+  })
+  assert.deepEqual(resolvePhotoCrop({ cropFraction: square }, previewFrame), {
+    x: 262.5,
+    y: 140,
+    width: 525,
+    height: 560,
+  })
 })
