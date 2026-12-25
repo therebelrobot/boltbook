@@ -303,7 +303,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
    */
   const localTagIdByExportId = new Map<string, string>()
 
-  const mergeTags = (): void => {
+  const mergeTags = (deletedTagIds: ReadonlySet<string>): void => {
     const tagRows = Array.isArray(tables.tag) ? tables.tag! : []
     for (const row of tagRows) {
       const exportId = String(row.id ?? '')
@@ -314,6 +314,10 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         .get(name) as Row | undefined
       if (existing) {
         localTagIdByExportId.set(exportId, String(existing.id))
+        continue
+      }
+      if (deletedTagIds.has(exportId)) {
+        skipped += 1
         continue
       }
       const newId = randomUUID()
@@ -341,7 +345,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         const ids = deletedIds(database, entityType)
         if (ids.size > 0) skippedIds.set(entityType, ids)
       }
-      mergeTags()
+      mergeTags(deletedIds(database, 'tag'))
     }
 
     for (const table of INSERT_ORDER) {
@@ -365,7 +369,7 @@ export function importExport(database: Database, zip: Buffer, mode: ImportMode =
         }
         // The tags were merged by name; their links point at the local ids.
         if (mode === 'merge' && table === 'tag') {
-          written += 1
+          if (localTagIdByExportId.has(String(row.id))) written += 1
           continue
         }
         if (mode === 'merge' && table === 'tag_link') {

@@ -1198,11 +1198,11 @@ export function createApplication(dependencies: ApplicationDependencies) {
 
   app.post('/api/tags/:tagId/merge', async (context) => {
     const input = await readJsonBody(context, tagMergeSchema)
-    return context.json(tags.merge(context.req.param('tagId'), input.into))
+    return context.json(tags.merge(context.req.param('tagId'), input.into, nowIso()))
   })
 
   app.delete('/api/tags/:tagId', (context) => {
-    tags.delete(context.req.param('tagId'))
+    tags.delete(context.req.param('tagId'), nowIso())
     return context.json({ ok: true })
   })
 
