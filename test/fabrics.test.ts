@@ -165,6 +165,54 @@ test('the last cut cannot be deleted; the fabric keeps at least one piece', asyn
   assert.deepEqual(final.cuts.map((cut) => cut.lengthMm), [2000])
 })
 
+test('deleting a cut renumbers the remaining pieces and the next cut takes the next number', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' }, { lengthMm: 3000 })
+  const second = await readJson<{ id: string }>(await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 2000 })))
+  const third = await readJson<{ id: string }>(await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 1000 })))
+
+  // Removing the first piece leaves two; they become positions 0 and 1 in order.
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, { method: 'DELETE' })).status, 200)
+  const afterDelete = await readJson<{ cuts: Array<{ id: string; position: number; lengthMm: number | null }> }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.deepEqual(
+    afterDelete.cuts.map((cut) => [cut.id, cut.position, cut.lengthMm]),
+    [
+      [second.id, 0, 2000],
+      [third.id, 1, 1000],
+    ],
+  )
+
+  // A new piece follows the contiguous positions rather than skipping to 3.
+  const fourth = await readJson<{ id: string; position: number }>(
+    await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 500 })),
+  )
+  assert.equal(fourth.position, 2)
+  const withNewCut = await readJson<{ cuts: Array<{ id: string; position: number }> }>(
+    await app.request(`/api/fabrics/${fabric.id}`),
+  )
+  assert.deepEqual(withNewCut.cuts.map((cut) => cut.position), [0, 1, 2])
+})
+
+test('allocations on surviving cuts stay attached when another cut is deleted', async () => {
+  const app = await freshApp()
+  const fabric = await fabricWithCut(app, { name: 'Linen' }, { lengthMm: 3000 })
+  const second = await readJson<{ id: string }>(await app.request(`/api/fabrics/${fabric.id}/cuts`, json({ lengthMm: 2000 })))
+  const project = await readJson<{ id: string }>(await app.request('/api/projects', json({ title: 'Shirt', status: 'planned' })))
+  await app.request(`/api/projects/${project.id}/allocations`, {
+    ...put({ fabrics: [{ cutId: second.id, lengthMmUsed: 500 }] }),
+  })
+
+  assert.equal((await app.request(`/api/fabrics/${fabric.id}/cuts/${fabric.cutId}`, { method: 'DELETE' })).status, 200)
+  const reloaded = await readJson<{ cuts: Array<{ id: string; position: number }>; allocations: { fabrics: Array<{ cutId: string }> } }>(
+    await app.request(`/api/projects/${project.id}`),
+  )
+  assert.deepEqual(reloaded.allocations.fabrics, [{ cutId: second.id, lengthMmUsed: 500 }])
+  const fabricAfter = await readJson<{ cuts: Array<{ id: string; position: number }> }>(await app.request(`/api/fabrics/${fabric.id}`))
+  assert.deepEqual(fabricAfter.cuts.map((cut) => [cut.id, cut.position]), [[second.id, 0]])
+})
+
 test('consuming decrements only the cut that was named', async () => {
   const app = await freshApp()
   const fabric = await fabricWithCut(app, { name: 'Linen' }, { lengthMm: 3000 })
