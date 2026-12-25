@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, photoUrl, uploadPhoto } from '../api'
 import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
@@ -14,6 +14,7 @@ import { useUnit } from '../unitPreference'
 import { STASH_KINDS } from '../fields'
 import type { StashKindConfig } from '../fields'
 import { parseStashRoute } from '../stashRoute'
+import { STASH_CHANGED_EVENT, undoStashDelete } from '../stashUndo'
 import { CLOTH_ROLES } from '../../shared/model'
 import type { FabricRole, Photo, Tag } from '../../shared/model'
 
@@ -146,16 +147,6 @@ function Row({ kind, item, unit, onOpen }: { kind: Kind; item: Record_; unit: Le
   )
 }
 
-/** Dropping the server-owned fields, so an undo re-creates rather than conflicts. */
-function storable(record: Record_): Record_ {
-  const copy: Record_ = {}
-  for (const [key, value] of Object.entries(record)) {
-    if (key === 'id' || key === 'photos' || key === 'cuts' || key === 'createdAt' || key === 'updatedAt') continue
-    copy[key] = value
-  }
-  return copy
-}
-
 export function StashScreen() {
   // Which kind, which tag and which role are part of the address, so Back
   // returns to the list exactly as it was left and a filtered list is linkable.
@@ -189,6 +180,14 @@ export function StashScreen() {
   const path = query ? `${config.path}?${query}` : config.path
   const { items, error, reload } = useCollection<Record_>(path)
   const tagList = useCollection<Tag>('/api/tags')
+  useEffect(() => {
+    const refresh = (): void => {
+      void reload()
+      void tagList.reload()
+    }
+    window.addEventListener(STASH_CHANGED_EVENT, refresh)
+    return () => window.removeEventListener(STASH_CHANGED_EVENT, refresh)
+  }, [reload, tagList.reload])
   const toast = useToast()
   const [sheet, setSheet] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null)
   const [pendingPhoto, setPendingPhoto] = useState<File | null>(null)
@@ -271,24 +270,13 @@ export function StashScreen() {
         message: `${config.singular} deleted.`,
         actionLabel: 'Undo',
         onAction: async () => {
-          const created = await api<{ id: string }>(config.path, { method: 'POST', body: storable(snapshot) })
-          // A fabric's lengths live on its cuts; put the pieces back too.
-          if (kind === 'fabric') {
-            const cuts = (snapshot.cuts as Array<Record<string, unknown>> | undefined) ?? []
-            for (const cut of cuts) {
-              await api(`${config.path}/${created.id}/cuts`, {
-                method: 'POST',
-                body: {
-                  lengthMm: cut.lengthMm ?? null,
-                  originalLengthMm: cut.originalLengthMm ?? null,
-                  costMinor: cut.costMinor ?? null,
-                  currency: cut.currency ?? null,
-                  acquiredOn: cut.acquiredOn ?? null,
-                },
-              })
-            }
+          try {
+            await undoStashDelete(kind, config.path, snapshot, api)
+            await reload()
+            await tagList.reload()
+          } catch (caught) {
+            toast({ message: caught instanceof Error ? caught.message : 'Could not undo the delete.' })
           }
-          await reload()
         },
       })
     }

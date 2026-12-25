@@ -13,6 +13,7 @@ import { unitLabel } from '../units'
 import { useUnit } from '../unitPreference'
 import { STASH_KINDS, type StashKindConfig } from '../fields'
 import { displayField } from '../formValues'
+import { notifyStashChanged, undoStashDelete } from '../stashUndo'
 import type { FabricCut, FabricSwatch, Photo } from '../../shared/model'
 
 type Record_ = Record<string, unknown>
@@ -91,31 +92,15 @@ export function StashDetailScreen({ kind, id }: StashDetailScreenProps) {
     await api(`${config.path}/${id}`, { method: 'DELETE' })
     navigate('stash', kind)
     if (snapshot) {
-      // Dropping the server-owned fields, so an undo re-creates rather than conflicts.
-      const storable: Record_ = {}
-      for (const [key, value] of Object.entries(snapshot)) {
-        if (key === 'id' || key === 'photos' || key === 'cuts' || key === 'createdAt' || key === 'updatedAt') continue
-        storable[key] = value
-      }
       toast({
         message: `${config.singular} deleted.`,
         actionLabel: 'Undo',
-        onAction: async () => {
-          const created = await api<{ id: string }>(config.path, { method: 'POST', body: storable })
-          // A fabric's lengths live on its cuts; put the pieces back too.
-          const cuts = (snapshot.cuts as Array<Record<string, unknown>> | undefined) ?? []
-          for (const cut of cuts) {
-            await api(`${config.path}/${created.id}/cuts`, {
-              method: 'POST',
-              body: {
-                lengthMm: cut.lengthMm ?? null,
-                originalLengthMm: cut.originalLengthMm ?? null,
-                costMinor: cut.costMinor ?? null,
-                currency: cut.currency ?? null,
-                acquiredOn: cut.acquiredOn ?? null,
-              },
+        onAction: () => {
+          void undoStashDelete(kind, config.path, snapshot, api)
+            .then(() => notifyStashChanged())
+            .catch((caught: unknown) => {
+              toast({ message: caught instanceof Error ? caught.message : 'Could not undo the delete.' })
             })
-          }
         },
       })
     }
