@@ -3,7 +3,8 @@ import { api } from '../api'
 import { cutRateMinorPerMetre, priceSummary } from '../pricing'
 import { formatMoney, formatRate } from '../format'
 import { useToast } from './Toast'
-import { formatStored, fromStored, toStoredKeeping, unitLabel } from '../units'
+import { formatStored, toStoredKeeping, unitLabel } from '../units'
+import { cutLengthFields, unitRowKey } from '../editorUnits'
 import { shrinkSummary } from '../wash'
 import { useUnit } from '../unitPreference'
 import type { FabricCut } from '../../shared/model'
@@ -33,7 +34,7 @@ export function CutsEditor({ fabricId, cuts, onChanged }: { fabricId: string; cu
       </p>
 
       {cuts.map((cut) => (
-        <CutRow key={cut.id} fabricId={fabricId} cut={cut} canRemove={cuts.length > 1} onChanged={onChanged} toast={toast} />
+        <CutRow key={unitRowKey(cut.id, unit)} fabricId={fabricId} cut={cut} canRemove={cuts.length > 1} onChanged={onChanged} toast={toast} />
       ))}
 
       {summary.length > 0 && (
@@ -89,15 +90,8 @@ interface CutRowProps {
 
 function CutRow({ fabricId, cut, canRemove, onChanged, toast }: CutRowProps) {
   const { unit } = useUnit()
-  const shownLength = (value: number | null): string =>
-    value === null ? '' : String(fromStored(value, 'fabricLength', unit))
   const [values, setValues] = useState(() => ({
-    remaining: shownLength(cut.lengthMm),
-    bought: shownLength(cut.originalLengthMm),
-    // Pre-wash is prefilled from what was bought — the two agree at purchase —
-    // and stays editable, because the cloth as it measures is the measurement.
-    preWash: shownLength(cut.lengthPreWashMm ?? cut.originalLengthMm),
-    postWash: shownLength(cut.lengthPostWashMm),
+    ...cutLengthFields(cut, unit),
     washedOn: cut.washedOn ?? '',
     price: cut.costMinor === null ? '' : (cut.costMinor / 100).toString(),
     currency: cut.currency ?? '',
