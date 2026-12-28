@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast'
 import { PROJECT_FIELDS } from '../fields'
 import { fabricRemaining, formatQuantity, joinMeta } from '../format'
 import { formatStored } from '../units'
+import { allocationSignature } from '../projectRefresh'
 import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
 import { preparePhoto, type PreparedPhoto } from '../photo'
@@ -297,6 +298,7 @@ const moneyLabel = (minor: number, currency: string): string => {
 /** What the allocation cost, from the records' own cost_minor — per currency, never mixed. */
 export function CostSummary({ project }: { project: Project }) {
   const [cost, setCost] = useState<ProjectCost | null>(null)
+  const allocationsKey = allocationSignature(project.allocations)
 
   useEffect(() => {
     let cancelled = false
@@ -309,7 +311,7 @@ export function CostSummary({ project }: { project: Project }) {
     return () => {
       cancelled = true
     }
-  }, [project.id])
+  }, [project.id, allocationsKey])
 
   return (
     <div className="shopping-list">
@@ -354,6 +356,7 @@ export function ShoppingList({ project }: { project: Project }) {
   const [copied, setCopied] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [paper, setPaper] = useState<PaperSize>('a4')
+  const allocationsKey = allocationSignature(project.allocations)
 
   useEffect(() => {
     let cancelled = false
@@ -369,7 +372,7 @@ export function ShoppingList({ project }: { project: Project }) {
     return () => {
       cancelled = true
     }
-  }, [project.id])
+  }, [project.id, allocationsKey])
 
   const copy = async (): Promise<void> => {
     // The clipboard gets exactly what the server renders — one source of truth.
