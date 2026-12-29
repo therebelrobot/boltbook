@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { photoUrl, uploadPhoto } from '../api'
+import { photoUrl, replacePhoto } from '../api'
 import { ColourMatch } from './ColourMatch'
 import { PhotoCropper } from './PhotoCropper'
 import { PhotoFilters, photoFilterStyle } from './PhotoFilters'
@@ -46,7 +46,7 @@ export function PhotoField({
 }: PhotoFieldProps) {
   const [removing, setRemoving] = useState(false)
   const [pendingUrl, setPendingUrl] = useState<string | null>(null)
-  const [editing, setEditing] = useState<{ blob: Blob; photoId: string | null } | null>(null)
+  const [editing, setEditing] = useState<{ blob: Blob; photo: Photo | null } | null>(null)
   const [matching, setMatching] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -83,7 +83,7 @@ export function PhotoField({
     try {
       const response = await fetch(photoUrl(entityType, entityId, photo.id), { credentials: 'same-origin' })
       if (!response.ok) throw new Error('Could not read that photo.')
-      setEditing({ blob: await response.blob(), photoId: photo.id })
+      setEditing({ blob: await response.blob(), photo })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not read that photo.')
     }
@@ -91,17 +91,13 @@ export function PhotoField({
 
   const saveAdjust = async (prepared: PreparedPhoto): Promise<void> => {
     try {
-      if (editing?.photoId === null || editing === null) {
+      if (editing === null || editing.photo === null) {
         onPendingPrepared(prepared)
       } else if (entityId) {
         // Upload first, then drop the old id: a failed upload leaves the
-        // original photo in place rather than losing it.
-        await uploadPhoto(entityType, entityId, prepared.blob, prepared.widthPx, prepared.heightPx)
-        await fetch(photoUrl(entityType, entityId, editing.photoId), {
-          method: 'DELETE',
-          credentials: 'same-origin',
-          headers: { 'x-boltbook-request': '1' },
-        })
+        // original photo in place rather than losing it. The replacement keeps
+        // what the old photo was — its role and its white-balance gains.
+        await replacePhoto(entityType, entityId, editing.photo, prepared.blob, prepared.widthPx, prepared.heightPx)
         onChanged()
       }
       setEditing(null)
@@ -157,7 +153,7 @@ export function PhotoField({
                   ×
                 </button>
                 {pendingFile && (
-                  <button type="button" className="photo-adjust" onClick={() => setEditing({ blob: pendingFile, photoId: null })}>
+                  <button type="button" className="photo-adjust" onClick={() => setEditing({ blob: pendingFile, photo: null })}>
                     Adjust
                   </button>
                 )}
@@ -187,7 +183,7 @@ export function PhotoField({
       {editing && (
         <PhotoCropper
           source={editing.blob}
-          title={editing.photoId === null ? 'Frame the photo' : 'Reframe the photo'}
+          title={editing.photo === null ? 'Frame the photo' : 'Reframe the photo'}
           onCancel={() => setEditing(null)}
           onSave={saveAdjust}
         />
