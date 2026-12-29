@@ -4,7 +4,7 @@ import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
 import { useToast } from '../components/Toast'
-import { photoFilterStyle } from '../components/PhotoFilters'
+import { PhotoFilters, photoFilterStyle } from '../components/PhotoFilters'
 import { navigate, useRoute } from '../router'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import { fabricOriginal, fabricRemaining, formatQuantity, joinMeta, remainingFraction } from '../format'
@@ -295,9 +295,11 @@ export function StashScreen() {
   }
 
   const photos = (record?.photos as Photo[] | undefined) ?? []
+  const listPhotos = (items ?? []).flatMap((item) => (item.photos as Photo[] | undefined) ?? [])
 
   return (
     <>
+      <PhotoFilters photos={listPhotos} />
       <div className="segmented" role="group" aria-label="What to show">
         {KINDS.map((entry) => (
           <button

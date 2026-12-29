@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, photoUrl } from '../api'
 import { Sheet } from './Sheet'
+import { photoFilterStyle } from './PhotoFilters'
 import { useToast } from './Toast'
 import { readColours, type ColourProposal } from '../swatch'
 import { navigate } from '../router'
@@ -142,7 +143,11 @@ export function ColoursEditor({ fabricId, swatches, photos, onChanged }: Colours
               {photos.map((photo) => (
                 <figure key={photo.id}>
                   <button type="button" className="colour-source" onClick={() => void startReading(photo)}>
-                    <img src={photoUrl(photo.entityType as TaggableType, photo.entityId, photo.id)} alt="" />
+                    <img
+                      src={photoUrl(photo.entityType as TaggableType, photo.entityId, photo.id)}
+                      alt=""
+                      style={photoFilterStyle(photo)}
+                    />
                   </button>
                 </figure>
               ))}
