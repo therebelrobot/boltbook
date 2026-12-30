@@ -204,6 +204,23 @@ test('a hostname that resolves inside the network is refused', async () => {
   await assert.rejects(() => resolvePublicAddress(url, resolver('93.184.216.34', '10.0.0.1')), /points inside this network/)
 })
 
+test('a DNS lookup that fails is reported as unresolvable, not as a server error', async () => {
+  const failing: Resolver = async () => {
+    throw Object.assign(new Error('getaddrinfo ENOTFOUND missing.invalid'), { code: 'ENOTFOUND' })
+  }
+  const url = parseFetchableUrl('https://missing.invalid/pattern')
+  await assert.rejects(
+    () => resolvePublicAddress(url, failing),
+    (error: unknown) => error instanceof UrlFetchError && error.code === 'no_address' && /does not resolve/.test(error.message),
+  )
+  const { requester, seen } = requesterReturning({})
+  await assert.rejects(
+    () => fetchPage('https://missing.invalid/pattern', { resolver: failing, requester }),
+    (error: unknown) => error instanceof UrlFetchError && error.code === 'no_address',
+  )
+  assert.equal(seen.length, 0, 'no request may be made when the lookup failed')
+})
+
 test('the connection is pinned to the address that was checked', async () => {
   // DNS could answer differently a moment later; the request must still go to
   // the address that passed the check.
