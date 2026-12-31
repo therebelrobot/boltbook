@@ -116,16 +116,21 @@ function expandIpv6(address: string): number[] | null {
   return [...head, ...new Array<number>(missing).fill(0), ...tail]
 }
 
+const dottedFromGroups = (high: number, low: number): string =>
+  `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`
+
 /**
- * The v4 address carried in the last 32 bits of an IPv6 address, in dotted
- * form, or null when the address is not one that carries a v4 address there.
- * The URL parser rewrites a dotted spelling to hex groups before the guard
- * sees it, so the hextets have to be read as well as the literal dotted form.
+ * The v4 address embedded in an IPv6 address, in dotted form, or null when the
+ * address is not one of the known prefixes that carries a v4 address. The URL
+ * parser rewrites a dotted spelling to hex groups before the guard sees it, so
+ * the hextets have to be read as well as the literal dotted form.
  *
  * Besides the mapped (`::ffff:a.b.c.d`) and compatible (`::a.b.c.d`) forms,
  * the IPv4-translated (`::ffff:0:a.b.c.d`) and NAT64 prefixes carry a v4
- * address in those bits too. A private v4 behind one of them must be refused
- * just as it is behind a mapped address.
+ * address in the last 32 bits. 6to4 (`2002::/16`) carries it in bits 16–47,
+ * and Teredo (`2001:0::/32`) carries the client's v4 in the last 32 bits XOR
+ * `0xffffffff`. A private v4 behind any of them must be refused just as it is
+ * behind a mapped address.
  */
 function embeddedIpv4(address: string): string | null {
   const groups = expandIpv6(address)
@@ -136,14 +141,16 @@ function embeddedIpv4(address: string): string | null {
   const translated = [g0, g1, g2, g3].every((group) => group === 0) && g4 === 0xffff && g5 === 0 // ::ffff:0:a.b.c.d
   const nat64 = g0 === 0x0064 && g1 === 0xff9b && [g2, g3, g4, g5].every((group) => group === 0) // 64:ff9b::/96
   const nat64Local = g0 === 0x0064 && g1 === 0xff9b && g2 === 0x0001 && [g3, g4, g5].every((group) => group === 0) // 64:ff9b:1::/48
-  if (!compatible && !mapped && !translated && !nat64 && !nat64Local) return null
-  return `${(g6 >> 8) & 0xff}.${g6 & 0xff}.${(g7 >> 8) & 0xff}.${g7 & 0xff}`
+  if (compatible || mapped || translated || nat64 || nat64Local) return dottedFromGroups(g6, g7)
+  if (g0 === 0x2002) return dottedFromGroups(g1, g2) // 6to4: 2002:a.b.c.d::/48
+  if (g0 === 0x2001 && g1 === 0x0000) return dottedFromGroups((~g6) & 0xffff, (~g7) & 0xffff) // Teredo client v4
+  return null
 }
 
 function isBlockedIpv6(address: string): boolean {
   const normalised = address.toLowerCase().split('%')[0]!
   if (normalised === '::' || normalised === '::1') return true // unspecified, loopback
-  if (/^fe[89ab]/.test(normalised)) return true // link-local (fe80::/10)
+  if (/^fe[89a-f]/.test(normalised)) return true // link-local (fe80::/10) and site-local (fec0::/10)
   if (/^f[cd]/.test(normalised)) return true // unique local (fc00::/7)
   if (normalised.startsWith('ff')) return true // multicast
   // IPv4-mapped and IPv4-compatible addresses hide a v4 address in v6 clothing.

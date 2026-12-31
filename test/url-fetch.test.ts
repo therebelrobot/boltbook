@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   MAX_REDIRECTS,
   UrlFetchError,
+  fetchFile,
   fetchPage,
   isBlockedAddress,
   parseFetchableUrl,
@@ -102,6 +103,17 @@ test('a hostname resolving into the IPv6 link-local range is refused end to end'
   assert.equal(seen.length, 0, 'no request may reach a link-local address')
 })
 
+test('the whole IPv6 site-local range is refused', () => {
+  // Site-local is fec0::/10: the second hextet runs 0xc000-0xffff.
+  for (const prefix of ['fec0', 'fed0', 'fee0', 'fef0', 'feff']) {
+    for (const suffix of ['::1', '::ffff', '::1234:5678:9abc:def0']) {
+      const address = `${prefix}${suffix}`
+      assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+    }
+  }
+  assert.equal(isBlockedAddress('feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'), true, 'the last site-local address is blocked')
+})
+
 test('a hostname resolving to a multicast address is refused end to end', async () => {
   const url = parseFetchableUrl('https://example.com/x')
   await assert.rejects(
@@ -168,6 +180,53 @@ test('a hostname resolving to a NAT64 address with a private IPv4 is refused end
   const { requester, seen } = requesterReturning({})
   await assert.rejects(() => fetchPage('https://example.com/x', { resolver: resolver('64:ff9b::7f00:1'), requester }), /points inside this network/)
   assert.equal(seen.length, 0, 'no request may reach a NAT64 address hiding loopback')
+})
+
+test('6to4 and Teredo addresses cannot hide a private IPv4', () => {
+  for (const address of [
+    '2002:7f00:1::', // 6to4, 127.0.0.1
+    '2002:0a00:1::', // 6to4, 10.0.0.1
+    '2002:c0a8:101::', // 6to4, 192.168.1.1
+    '2001:0:4136:e378:8000:63bf:80ff:fffe', // Teredo, 127.0.0.1
+    '2001:0:4136:e378:8000:63bf:f5ff:fffe', // Teredo, 10.0.0.1
+    '2001:0:4136:e378:8000:63bf:3f57:fefe', // Teredo, 192.168.1.1
+  ]) {
+    assert.equal(isBlockedAddress(address), true, `${address} should be blocked`)
+  }
+
+  // Public embedded v4 addresses stay allowed, like NAT64.
+  assert.equal(isBlockedAddress('2002:5db8:d822::'), false, '93.184.216.34 in 6to4 should be allowed')
+  assert.equal(isBlockedAddress('2001:0:4136:e378:8000:63bf:a247:27dd'), false, '93.184.216.34 in Teredo should be allowed')
+})
+
+test('a hostname resolving to a site-local, 6to4 or Teredo private address is refused end to end', async () => {
+  for (const address of [
+    'fec0::1',
+    '2002:7f00:1::',
+    '2001:0:4136:e378:8000:63bf:80ff:fffe',
+  ]) {
+    const url = parseFetchableUrl('https://example.com/x')
+    await assert.rejects(
+      resolvePublicAddress(url, resolver(address)),
+      (error: unknown) => error instanceof UrlFetchError && error.code === 'address_not_allowed',
+      address,
+    )
+    const { requester, seen } = requesterReturning({})
+    await assert.rejects(
+      () => fetchPage('https://example.com/x', { resolver: resolver(address), requester }),
+      /points inside this network/,
+      address,
+    )
+    assert.equal(seen.length, 0, `no request may reach ${address}`)
+
+    const { requester: fileRequester, seen: fileSeen } = requesterReturning({})
+    await assert.rejects(
+      () => fetchFile('https://example.com/x.pdf', { resolver: resolver(address), requester: fileRequester }),
+      /points inside this network/,
+      address,
+    )
+    assert.equal(fileSeen.length, 0, `no PDF request may reach ${address}`)
+  }
 })
 
 test('a redirect to a dotted IPv4-mapped address is refused on the redirect hop', async () => {
