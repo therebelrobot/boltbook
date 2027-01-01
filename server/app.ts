@@ -680,7 +680,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
     context.header('Content-Type', photo.contentType)
     context.header('Content-Disposition', 'inline')
     // The id is the cache key: a replaced photo gets a new id, so this never serves stale bytes.
-    context.header('Cache-Control', 'public, max-age=31536000, immutable')
+    context.header('Cache-Control', 'private, max-age=31536000, immutable')
     return context.body(new Uint8Array(photo.bytes))
   }
 
