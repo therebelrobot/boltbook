@@ -3,6 +3,7 @@ import { api, photoUrl, uploadPhoto } from '../api'
 import { useCollection } from '../useCollection'
 import { EntitySheet } from '../components/EntitySheet'
 import { PhotoField } from '../components/PhotoField'
+import { PhotoFilters, photoFilterStyle } from '../components/PhotoFilters'
 import { PrintOverlay } from '../components/PrintOverlay'
 import { useToast } from '../components/Toast'
 import { PROJECT_FIELDS } from '../fields'
@@ -521,6 +522,7 @@ export function ProjectsScreen() {
 
   return (
     <>
+      <PhotoFilters photos={(items ?? []).flatMap((project) => project.photos)} />
       {error && <p className="error">{error}</p>}
       {items === null ? (
         <p className="empty">Loading…</p>
@@ -542,6 +544,7 @@ export function ProjectsScreen() {
                   alt=""
                   width={44}
                   height={44}
+                  style={photoFilterStyle(project.photos[0])}
                 />
               ) : (
                 <span className="swatch" aria-hidden="true">

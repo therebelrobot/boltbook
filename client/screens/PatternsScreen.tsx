@@ -5,6 +5,7 @@ import { EntitySheet } from '../components/EntitySheet'
 import { PatternFileField } from '../components/PatternFileField'
 import { AssistedParse } from '../components/AssistedParse'
 import { PhotoField } from '../components/PhotoField'
+import { PhotoFilters, photoFilterStyle } from '../components/PhotoFilters'
 import { Sheet } from '../components/Sheet'
 import { ViewsEditor } from '../components/ViewsEditor'
 import { useToast } from '../components/Toast'
@@ -482,6 +483,7 @@ export function PatternsScreen() {
 
   return (
     <>
+      <PhotoFilters photos={(items ?? []).flatMap((pattern) => pattern.photos)} />
       {error && <p className="error">{error}</p>}
       {scanError && <p className="error">{scanError}</p>}
 
@@ -542,6 +544,7 @@ export function PatternsScreen() {
                     alt=""
                     width={44}
                     height={44}
+                    style={photoFilterStyle(pattern.photos[0])}
                   />
                 ) : pattern.files[0]?.thumbnail ? (
                   // Only when there is one: a PDF may be stored without a

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { photoFilterStyle } from '../components/PhotoFilters'
+import { PhotoFilters, photoFilterStyle } from '../components/PhotoFilters'
 import { navigate } from '../router'
 import { api, photoUrl } from '../api'
 import { fabricRemaining, formatQuantity, joinMeta } from '../format'
@@ -68,6 +68,11 @@ export function LocationScreen({ name }: LocationScreenProps) {
   return (
     <>
       {at && (
+        <PhotoFilters
+          photos={[...at.fabrics, ...at.threads, ...at.notions, ...at.tools].flatMap((record) => record.photos)}
+        />
+      )}
+      {at && (
         <p className="muted location-summary">
           {total === 0
             ? 'Nothing is recorded here.'
@@ -129,6 +134,7 @@ export function LocationScreen({ name }: LocationScreenProps) {
                     alt=""
                     width={44}
                     height={44}
+                    style={photoFilterStyle(thread.photos[0])}
                   />
                 ) : (
                   <span className="swatch" aria-hidden="true">
@@ -156,6 +162,7 @@ export function LocationScreen({ name }: LocationScreenProps) {
                     alt=""
                     width={44}
                     height={44}
+                    style={photoFilterStyle(notion.photos[0])}
                   />
                 ) : (
                   <span className="swatch" aria-hidden="true">
@@ -183,6 +190,7 @@ export function LocationScreen({ name }: LocationScreenProps) {
                     alt=""
                     width={44}
                     height={44}
+                    style={photoFilterStyle(tool.photos[0])}
                   />
                 ) : (
                   <span className="swatch" aria-hidden="true">
