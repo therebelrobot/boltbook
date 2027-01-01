@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseStashRoute } from '../client/stashRoute'
+import { parseStashRoute, stashListQuery } from '../client/stashRoute'
 
 test('an empty route has no filters', () => {
   assert.deepEqual(parseStashRoute([]), { role: null, tag: null, colour: null })
@@ -36,4 +36,14 @@ test('a colour filter with no role or tag keeps the all placeholders', () => {
     tag: null,
     colour: '#aabbcc',
   })
+})
+
+test('only a fabric list sends the role and near-colour filters', () => {
+  const filters = { role: 'lining' as const, tag: 'summer', colour: '#aabbcc' }
+  assert.equal(stashListQuery('fabric', filters), 'role=lining&tag=summer&colour=%23aabbcc')
+  // A thread colour filter is a free-text colour, so a fabric swatch hex kept
+  // in the address must not empty the thread list; tags are shared by all kinds.
+  assert.equal(stashListQuery('thread', filters), 'tag=summer')
+  assert.equal(stashListQuery('notion', filters), 'tag=summer')
+  assert.equal(stashListQuery('tool', filters), 'tag=summer')
 })

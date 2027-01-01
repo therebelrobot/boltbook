@@ -13,7 +13,7 @@ import type { LengthUnit } from '../units'
 import { useUnit } from '../unitPreference'
 import { STASH_KINDS } from '../fields'
 import type { StashKindConfig } from '../fields'
-import { parseStashRoute } from '../stashRoute'
+import { parseStashRoute, stashListQuery } from '../stashRoute'
 import { STASH_CHANGED_EVENT, undoStashDelete } from '../stashUndo'
 import { CLOTH_ROLES } from '../../shared/model'
 import type { FabricRole, Photo, Tag } from '../../shared/model'
@@ -170,13 +170,11 @@ export function StashScreen() {
   const setTagFilter = (next: string | null): void => go({ tag: next })
   const setRoleFilter = (next: FabricRole | null): void => go({ role: next })
   const config = KINDS.find((entry) => entry.key === kind) ?? KINDS[0]!
-  const query = [
-    roleFilter ? `role=${encodeURIComponent(roleFilter)}` : null,
-    tagFilter ? `tag=${encodeURIComponent(tagFilter)}` : null,
-    colourFilter ? `colour=${encodeURIComponent(colourFilter)}` : null,
-  ]
-    .filter(Boolean)
-    .join('&')
+  const query = stashListQuery(kind, {
+    role: roleFilter,
+    tag: tagFilter,
+    colour: colourFilter,
+  })
   const path = query ? `${config.path}?${query}` : config.path
   const { items, error, reload } = useCollection<Record_>(path)
   const tagList = useCollection<Tag>('/api/tags')
