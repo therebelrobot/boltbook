@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useUnit } from '../unitPreference'
-import { fromStored, toStored, toStoredKeeping, unitLabel } from '../units'
+import { toStored, toStoredKeeping, unitLabel } from '../units'
+import { requirementLengthFields, unitRowKey } from '../editorUnits'
 import { CLOTH_ROLES } from '../../shared/model'
 import type { Pattern, PatternRequirement, PatternView, RequirementRole } from '../../shared/model'
 
@@ -19,12 +20,6 @@ const parsedNumber = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-const shownLength = (millimetres: number | null, unit: 'metric' | 'imperial'): string =>
-  millimetres === null ? '' : String(fromStored(millimetres, 'fabricLength', unit))
-
-const shownWidth = (millimetres: number | null, unit: 'metric' | 'imperial'): string =>
-  millimetres === null ? '' : String(fromStored(millimetres, 'fabricWidth', unit))
-
 /** One requirement: role, how much cloth, how wide. Saves when a field loses focus. */
 function RequirementRow({
   patternId,
@@ -39,8 +34,8 @@ function RequirementRow({
 }) {
   const { unit } = useUnit()
   const [role, setRole] = useState<RequirementRole>(requirement.role)
-  const [length, setLength] = useState(() => shownLength(requirement.lengthMm, unit))
-  const [width, setWidth] = useState(() => shownWidth(requirement.fabricWidthMm, unit))
+  const [length, setLength] = useState(() => requirementLengthFields(requirement, unit).length)
+  const [width, setWidth] = useState(() => requirementLengthFields(requirement, unit).width)
   const [note, setNote] = useState(requirement.note ?? '')
   const [error, setError] = useState<string | null>(null)
 
@@ -228,7 +223,7 @@ function ViewBlock({
       {view.requirements.length === 0 && <p className="muted">No requirements yet — how much cloth does this view take?</p>}
       {view.requirements.map((requirement) => (
         <RequirementRow
-          key={requirement.id}
+          key={unitRowKey(requirement.id, unit)}
           patternId={patternId}
           viewId={view.id}
           requirement={requirement}
