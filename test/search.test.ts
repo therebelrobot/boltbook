@@ -150,6 +150,27 @@ test('a tag with a space stays one name in the search snippet', async () => {
   assert.deepEqual(byOtherTag.map((h) => h.snippet), ['tags: vintage sewing'])
 })
 
+test('search matches any word of a multi-word tag, as a prefix, not mid-word', async () => {
+  const app = await freshApp()
+  await app.request('/api/fabrics', json({ name: 'Plain linen', tags: ['light green'] }))
+  await app.request('/api/notions', json({ name: 'Plain buttons', tags: ['vintage sewing'] }))
+
+  const byLaterWord = await readJson<Hit[]>(await app.request('/api/search?q=green'))
+  assert.deepEqual(
+    byLaterWord.map((h) => [h.type, h.title, h.snippet]),
+    [['fabric', 'Plain linen', 'tags: light green']],
+  )
+
+  const byPrefix = await readJson<Hit[]>(await app.request('/api/search?q=gr'))
+  assert.deepEqual(byPrefix.map((h) => h.snippet), ['tags: light green'])
+
+  const bySecondTagWord = await readJson<Hit[]>(await app.request('/api/search?q=sewing'))
+  assert.deepEqual(bySecondTagWord.map((h) => h.snippet), ['tags: vintage sewing'])
+
+  const midWord = await readJson<Hit[]>(await app.request('/api/search?q=reen'))
+  assert.deepEqual(midWord, [])
+})
+
 test('search stays under the one-second bar at 100+ records', async () => {
   const app = await freshApp()
   for (let index = 0; index < 110; index += 1) {

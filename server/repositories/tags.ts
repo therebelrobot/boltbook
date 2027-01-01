@@ -166,29 +166,30 @@ export class TagsRepository {
   searchByTag(entityType: TaggableType, tokens: readonly string[], limit: number): Array<{ entityId: string; names: string[] }> {
     if (tokens.length === 0) return []
     const conditions = tokens.map(() => 't.name LIKE ? COLLATE NOCASE').join(' OR ')
-    const parameters: string[] = tokens.map((token) => `${token}%`)
-    const entityRows = this.database
-      .prepare(
-        `SELECT l.entity_id AS entity_id
-           FROM tag_link l JOIN tag t ON t.id = l.tag_id
-          WHERE l.entity_type = ? AND (${conditions})
-          GROUP BY l.entity_id
-          ORDER BY l.entity_id
-          LIMIT ?`,
-      )
-      .all(entityType, ...parameters, limit) as Row[]
-    if (entityRows.length === 0) return []
-    const entityIds = entityRows.map((row) => String(row.entity_id))
-    const nameRows = this.database
+    const parameters: string[] = tokens.map((token) => `%${token}%`)
+    const rows = this.database
       .prepare(
         `SELECT l.entity_id AS entity_id, t.name AS name
            FROM tag_link l JOIN tag t ON t.id = l.tag_id
-          WHERE l.entity_type = ? AND l.entity_id IN (${placeholders(entityIds.length)}) AND (${conditions})
+          WHERE l.entity_type = ? AND (${conditions})
           ORDER BY l.entity_id, t.name ASC`,
       )
-      .all(entityType, ...entityIds, ...parameters) as Row[]
-    const namesById = new Map<string, string[]>(entityIds.map((id) => [id, []]))
-    for (const row of nameRows) namesById.get(String(row.entity_id))?.push(String(row.name))
-    return entityIds.map((entityId) => ({ entityId, names: namesById.get(entityId) ?? [] }))
+      .all(entityType, ...parameters) as Row[]
+    const loweredTokens = tokens.map((token) => token.toLowerCase())
+    const matchesTag = (name: string): boolean =>
+      (name.match(/[\p{L}\p{N}]+/gu) ?? []).some((word) => {
+        const lowered = word.toLowerCase()
+        return loweredTokens.some((token) => lowered.startsWith(token))
+      })
+    const namesById = new Map<string, string[]>()
+    for (const row of rows) {
+      const name = String(row.name)
+      if (!matchesTag(name)) continue
+      const entityId = String(row.entity_id)
+      const names = namesById.get(entityId)
+      if (names) names.push(name)
+      else namesById.set(entityId, [name])
+    }
+    return [...namesById.entries()].slice(0, limit).map(([entityId, names]) => ({ entityId, names }))
   }
 }
