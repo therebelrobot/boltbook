@@ -13,7 +13,26 @@ const optionalMillimetres = nullable(z.number().int().min(0).max(1_000_000))
 const optionalMetres = nullable(z.number().int().min(0).max(1_000_000))
 const optionalCost = nullable(z.number().int().min(0).max(1_000_000_000))
 const optionalCurrency = nullable(z.string().trim().length(3))
-const optionalDate = nullable(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD'))
+
+/** A shape-valid `YYYY-MM-DD` can still name a day the calendar does not have. */
+function isRealCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false
+  const leapYear = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const daysInMonth = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return day <= daysInMonth[month - 1]!
+}
+
+const optionalDate = nullable(
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+    .refine(isRealCalendarDate, 'Use a real calendar date.'),
+)
 
 const optionalHttpUrl = (label: string) =>
   nullable(z.string().trim().max(1000)).refine(
