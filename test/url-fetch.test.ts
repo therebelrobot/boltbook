@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   MAX_REDIRECTS,
   UrlFetchError,
+  fetchFile,
   fetchPage,
   isBlockedAddress,
   parseFetchableUrl,
@@ -252,6 +253,24 @@ test('a redirect is re-checked, and a redirect into the network is refused', asy
     () => fetchPage('https://example.com/pattern', { resolver: resolver(PUBLIC, '127.0.0.1'), requester: toPrivate }),
     /points inside this network/,
   )
+})
+
+test('a redirect with a malformed Location is refused as a bad redirect, not a crash', async () => {
+  for (const location of ['http://[::1', 'https://example.com:99999/', 'https://%zz']) {
+    let requests = 0
+    const requester = async (options: FetchRequestOptions): Promise<FetchResponse> => {
+      requests += 1
+      return { status: 302, headers: { location }, body: Buffer.alloc(0), url: options.url }
+    }
+    for (const fetch of [fetchPage, fetchFile]) {
+      await assert.rejects(
+        () => fetch('https://example.com/pattern', { resolver: resolver(PUBLIC), requester }),
+        (error: unknown) => error instanceof UrlFetchError && error.code === 'bad_redirect',
+        `${fetch.name} with Location ${location}`,
+      )
+    }
+    assert.equal(requests, 2, 'each fetch makes one request and stops before the malformed hop')
+  }
 })
 
 test('redirects are capped', async () => {

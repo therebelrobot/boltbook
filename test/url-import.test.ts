@@ -133,3 +133,25 @@ test('a page that cannot be read says why, and creates nothing', async () => {
   const response = await app.request('/api/import/url?url=https%3A%2F%2Fexample.com%2Fx')
   assert.equal(response.status, 400)
 })
+
+test('a malformed redirect Location is a 400 on both URL routes, not a 500', async () => {
+  const app = await harness({
+    requester: async (request) => ({
+      status: 302,
+      headers: { location: 'http://[::1' },
+      body: Buffer.alloc(0),
+      url: request.url,
+    }),
+  })
+
+  for (const path of [
+    '/api/import/url?url=https%3A%2F%2Fexample.com%2Fx',
+    '/api/import/url/file?url=https%3A%2F%2Fexample.com%2Fx.pdf',
+  ]) {
+    const response = await app.request(path)
+    assert.equal(response.status, 400, path)
+    const body = (await response.json()) as { error: string; message: string }
+    assert.equal(body.error, 'invalid_request')
+    assert.match(body.message, /redirected/)
+  }
+})

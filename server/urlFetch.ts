@@ -276,6 +276,21 @@ export interface FetchPageOptions {
 }
 
 /**
+ * Resolve a redirect's Location against the URL that answered. A malformed
+ * header is untrusted input from the upstream: report it as a redirect refusal,
+ * never let a plain URL parse error become a 500.
+ */
+function redirectTarget(location: string, baseHref: string): FetchableUrl {
+  let resolved: string
+  try {
+    resolved = new URL(location, baseHref).toString()
+  } catch {
+    throw new UrlFetchError('That address redirected to an address that cannot be read.', 'bad_redirect')
+  }
+  return parseFetchableUrl(resolved)
+}
+
+/**
  * The bytes of a file at a URL — a pattern PDF. The same guard as a page: the
  * bytes never travel through the browser, so the check is the only thing
  * between a pasted address and this box's network.
@@ -301,7 +316,7 @@ export async function fetchFile(rawUrl: string, options: FetchPageOptions = {}):
       const location = response.headers.location
       const next = Array.isArray(location) ? location[0] : location
       if (!next) throw new UrlFetchError('That address redirected nowhere.', 'bad_redirect')
-      current = parseFetchableUrl(new URL(next, current.href).toString())
+      current = redirectTarget(next, current.href)
       continue
     }
     if (response.status >= 400) {
@@ -361,7 +376,7 @@ export async function fetchPage(rawUrl: string, options: FetchPageOptions = {}):
       const next = Array.isArray(location) ? location[0] : location
       if (!next) throw new UrlFetchError('That address redirected nowhere.', 'bad_redirect')
       // A relative redirect is resolved against the URL it came from.
-      current = parseFetchableUrl(new URL(next, current.href).toString())
+      current = redirectTarget(next, current.href)
       continue
     }
 
