@@ -186,7 +186,15 @@ export function parseFetchableUrl(raw: string): FetchableUrl {
  * is the one the connection is pinned to, so it cannot change afterwards.
  */
 export async function resolvePublicAddress(url: FetchableUrl, resolver: Resolver): Promise<string> {
-  const addresses = await resolver(url.hostname)
+  let addresses: string[]
+  try {
+    addresses = await resolver(url.hostname)
+  } catch (error) {
+    // DNS failures (ENOTFOUND, EAI_AGAIN, …) are a bad address, not a server
+    // fault: report them as the same clear refusal as an empty answer.
+    if (error instanceof UrlFetchError) throw error
+    throw new UrlFetchError('That address does not resolve.', 'no_address')
+  }
   if (addresses.length === 0) {
     throw new UrlFetchError('That address does not resolve.', 'no_address')
   }

@@ -81,6 +81,19 @@ test('an address inside the network is refused with a clear error', async () => 
   assert.match(body.message, /points inside this network/)
 })
 
+test('a hostname that does not resolve is a 400, not a 500', async () => {
+  const app = await harness({
+    resolver: async () => {
+      throw Object.assign(new Error('getaddrinfo ENOTFOUND missing.invalid'), { code: 'ENOTFOUND' })
+    },
+  })
+  const response = await app.request('/api/import/url?url=https%3A%2F%2Fmissing.invalid%2Fx')
+  assert.equal(response.status, 400)
+  const body = (await response.json()) as { error: string; message: string }
+  assert.equal(body.error, 'invalid_request')
+  assert.match(body.message, /does not resolve/)
+})
+
 test('an http address, a credential and an odd port are refused', async () => {
   const app = await harness()
   for (const url of [
