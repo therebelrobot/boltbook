@@ -1,4 +1,4 @@
-import type { AuthStatus, LocationSummary, PatternFile, Photo, TaggableType } from '../shared/model'
+import type { AuthStatus, LocationSummary, PatternFile, Photo, PhotoRole, TaggableType } from '../shared/model'
 
 export class ApiError extends Error {
   constructor(
@@ -53,8 +53,11 @@ export async function uploadPhoto(
   blob: Blob,
   widthPx: number,
   heightPx: number,
+  options: { role?: PhotoRole } = {},
 ): Promise<Photo> {
-  const response = await fetch(`/api/photos/${entityType}/${entityId}?widthPx=${widthPx}&heightPx=${heightPx}`, {
+  const params = new URLSearchParams({ widthPx: String(widthPx), heightPx: String(heightPx) })
+  if (options.role) params.set('role', options.role)
+  const response = await fetch(`/api/photos/${entityType}/${entityId}?${params.toString()}`, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'x-boltbook-request': '1', 'content-type': blob.type },
@@ -66,6 +69,34 @@ export async function uploadPhoto(
 
 export const photoUrl = (entityType: TaggableType, entityId: string, photoId: string): string =>
   `/api/photos/${entityType}/${entityId}/${photoId}`
+
+/**
+ * Replace a stored photo with reframed bytes while keeping what the old photo
+ * was: upload first (with its role), copy its white-balance gains onto the new
+ * id, and only then delete the old one. A failed upload leaves the original in
+ * place instead of losing it.
+ */
+export async function replacePhoto(
+  entityType: TaggableType,
+  entityId: string,
+  previous: Pick<Photo, 'id' | 'role' | 'whiteBalance'>,
+  blob: Blob,
+  widthPx: number,
+  heightPx: number,
+): Promise<Photo> {
+  const uploaded = await uploadPhoto(entityType, entityId, blob, widthPx, heightPx, { role: previous.role })
+  await api<Photo>(photoUrl(entityType, entityId, uploaded.id), {
+    method: 'PATCH',
+    body: { whiteBalance: previous.whiteBalance },
+  })
+  const response = await fetch(photoUrl(entityType, entityId, previous.id), {
+    method: 'DELETE',
+    credentials: 'same-origin',
+    headers: { 'x-boltbook-request': '1' },
+  })
+  if (!response.ok) throw await toApiError(response)
+  return uploaded
+}
 
 /** Upload the owned PDF; page count is metadata the client read with pdf.js. */
 export async function uploadPatternFile(patternId: string, file: File, pageCount: number | null): Promise<PatternFile> {
