@@ -9,6 +9,7 @@ import { PROJECT_FIELDS } from '../fields'
 import { fabricRemaining, formatQuantity, joinMeta } from '../format'
 import { formatStored } from '../units'
 import type { LengthUnit } from '../units'
+import { allocationAmountFromInput, allocationAmountPlaceholder, shoppingListPath } from '../projectUnits'
 import { useUnit } from '../unitPreference'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 import { navigate } from '../router'
@@ -107,18 +108,12 @@ export function AllocationEditor({ project, onChanged }: { project: Project; onC
     }
   }
 
-  /** A number typed into an allocation, or null — never NaN sent to the API. */
-  const toNumberOrNull = (value: string): number | null => {
-    const trimmed = value.trim()
-    if (trimmed === '') return null
-    const parsed = Number(trimmed)
-    return Number.isFinite(parsed) ? parsed : null
-  }
-
   const add = (kind: 'fabrics' | 'threads' | 'notions'): void => {
-    const id = choice[kind === 'fabrics' ? 'fabric' : kind === 'threads' ? 'thread' : 'notion']
+    const kindKey = kind === 'fabrics' ? 'fabric' : kind === 'threads' ? 'thread' : 'notion'
+    const id = choice[kindKey]
     if (!id) return
-    const raw = amount[kind === 'fabrics' ? 'fabric' : kind === 'threads' ? 'thread' : 'notion']
+    const raw = amount[kindKey]
+    const value = allocationAmountFromInput(raw, kindKey, unit)
     const next: ProjectAllocations = {
       fabrics: [...allocations.fabrics],
       threads: [...allocations.threads],
@@ -128,19 +123,19 @@ export function AllocationEditor({ project, onChanged }: { project: Project; onC
     // a duplicate the server has to refuse.
     if (kind === 'fabrics') {
       const at = next.fabrics.findIndex((entry) => entry.cutId === id)
-      const entry = { cutId: id, lengthMmUsed: toNumberOrNull(raw) }
+      const entry = { cutId: id, lengthMmUsed: value }
       if (at >= 0) next.fabrics[at] = entry
       else next.fabrics.push(entry)
     }
     if (kind === 'threads') {
       const at = next.threads.findIndex((entry) => entry.threadId === id)
-      const entry = { threadId: id, lengthMUsed: toNumberOrNull(raw) }
+      const entry = { threadId: id, lengthMUsed: value }
       if (at >= 0) next.threads[at] = entry
       else next.threads.push(entry)
     }
     if (kind === 'notions') {
       const at = next.notions.findIndex((entry) => entry.notionId === id)
-      const entry = { notionId: id, quantityUsed: toNumberOrNull(raw) }
+      const entry = { notionId: id, quantityUsed: value }
       if (at >= 0) next.notions[at] = entry
       else next.notions.push(entry)
     }
@@ -205,7 +200,7 @@ export function AllocationEditor({ project, onChanged }: { project: Project; onC
         </select>
         <input
           inputMode="numeric"
-          placeholder="mm used"
+          placeholder={allocationAmountPlaceholder('fabric', unit)}
           value={amount.fabric}
           onChange={(event) => setAmount((current) => ({ ...current, fabric: event.target.value }))}
           style={{ marginTop: '0.35rem' }}
@@ -228,7 +223,7 @@ export function AllocationEditor({ project, onChanged }: { project: Project; onC
         </select>
         <input
           inputMode="numeric"
-          placeholder="metres used"
+          placeholder={allocationAmountPlaceholder('thread', unit)}
           value={amount.thread}
           onChange={(event) => setAmount((current) => ({ ...current, thread: event.target.value }))}
           style={{ marginTop: '0.35rem' }}
@@ -250,7 +245,7 @@ export function AllocationEditor({ project, onChanged }: { project: Project; onC
         </select>
         <input
           inputMode="decimal"
-          placeholder="quantity used"
+          placeholder={allocationAmountPlaceholder('notion', unit)}
           value={amount.notion}
           onChange={(event) => setAmount((current) => ({ ...current, notion: event.target.value }))}
           style={{ marginTop: '0.35rem' }}
@@ -349,6 +344,7 @@ const KIND_ORDER: readonly ShoppingListItem['kind'][] = ['fabric', 'thread', 'no
  * does the changing.
  */
 export function ShoppingList({ project }: { project: Project }) {
+  const { unit } = useUnit()
   const [items, setItems] = useState<ShoppingListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -359,7 +355,7 @@ export function ShoppingList({ project }: { project: Project }) {
     let cancelled = false
     setItems(null)
     setError(null)
-    api<{ items: ShoppingListItem[] }>(`${PATHS}/${project.id}/shopping-list`)
+    api<{ items: ShoppingListItem[] }>(shoppingListPath(project.id, unit))
       .then((result) => {
         if (!cancelled) setItems(result.items)
       })
@@ -369,11 +365,11 @@ export function ShoppingList({ project }: { project: Project }) {
     return () => {
       cancelled = true
     }
-  }, [project.id])
+  }, [project.id, unit])
 
   const copy = async (): Promise<void> => {
     // The clipboard gets exactly what the server renders — one source of truth.
-    const response = await fetch(`${PATHS}/${project.id}/shopping-list?format=text`, { credentials: 'same-origin' })
+    const response = await fetch(shoppingListPath(project.id, unit, 'text'), { credentials: 'same-origin' })
     if (!response.ok) return
     await navigator.clipboard.writeText(await response.text())
     setCopied(true)
