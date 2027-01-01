@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer, type Server } from 'node:http'
 import { openDatabase } from '../server/database'
 import { createApplication } from '../server/app'
-import { testConfig } from './helpers'
+import { freshApp, json, testConfig } from './helpers'
 import {
   AiError,
   completionsUrl,
@@ -230,6 +230,56 @@ test('the key comes from the environment or a 0600 file, and a loose file is ref
   // A key file anyone can read is not a secret.
   chmodSync(file, 0o644)
   assert.throws(() => readApiKey({ BOLTBOOK_AI_KEY_FILE: file } as NodeJS.ProcessEnv), /readable by other users/)
+})
+
+test('a loose key file is a clear refusal on the HTTP routes, not a 500', async () => {
+  const { mkdtempSync, writeFileSync, chmodSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const path = await import('node:path')
+  const directory = mkdtempSync(path.join(tmpdir(), 'boltbook-key-route-'))
+  const file = path.join(directory, 'key')
+  writeFileSync(file, 'sk-test\n')
+  chmodSync(file, 0o644)
+
+  const previousKey = process.env.BOLTBOOK_AI_KEY
+  const previousKeyFile = process.env.BOLTBOOK_AI_KEY_FILE
+  process.env.BOLTBOOK_AI_KEY_FILE = file
+  delete process.env.BOLTBOOK_AI_KEY
+  try {
+    const app = await freshApp()
+
+    const settings = await app.request('/api/ai/settings')
+    assert.equal(settings.status, 400, 'the settings route explains the key file, not a 500')
+    const settingsBody = (await settings.json()) as { error: string; message: string }
+    assert.equal(settingsBody.error, 'invalid_request')
+    assert.match(settingsBody.message, /mode 600/)
+
+    // With assisted import off, the routes stay absent without reading the key.
+    assert.equal((await app.request('/api/ai/suggest', json({ text: 'a pattern' }))).status, 404)
+    assert.equal((await app.request('/api/ai/steps', json({ text: 'Cut the cloth.' }))).status, 404)
+
+    const saved = await app.request('/api/ai/settings', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ enabled: true, baseUrl: 'http://127.0.0.1:11434', model: 'a-local-model' }),
+    })
+    assert.equal(saved.status, 400)
+    assert.match(((await saved.json()) as { message: string }).message, /mode 600/)
+
+    for (const route of ['/api/ai/suggest', '/api/ai/steps']) {
+      const response = await app.request(route, json({ text: 'a pattern' }))
+      assert.equal(response.status, 400, `${route} reports the key file refusal as a 400`)
+      const body = (await response.json()) as { error: string; message: string }
+      assert.equal(body.error, 'invalid_request')
+      assert.match(body.message, /mode 600/)
+    }
+  } finally {
+    if (previousKey === undefined) delete process.env.BOLTBOOK_AI_KEY
+    else process.env.BOLTBOOK_AI_KEY = previousKey
+    if (previousKeyFile === undefined) delete process.env.BOLTBOOK_AI_KEY_FILE
+    else process.env.BOLTBOOK_AI_KEY_FILE = previousKeyFile
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 test('the reply is read leniently, and a missing field is simply empty', () => {
