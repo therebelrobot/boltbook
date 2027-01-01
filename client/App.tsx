@@ -14,7 +14,7 @@ import { SettingsScreen } from './screens/SettingsScreen'
 import { StashDetailScreen } from './screens/StashDetailScreen'
 import { StashScreen } from './screens/StashScreen'
 import { STASH_KINDS } from './fields'
-import { navigate, tabNames, useRoute, type TabName } from './router'
+import { tabNames, useRoute, type TabName } from './router'
 import { UnitProvider } from './unitPreference'
 import type { AuthStatus } from '../shared/model'
 
@@ -92,7 +92,7 @@ export function App() {
               {activeTab === 'stash' && <StashScreen />}
               {activeTab === 'patterns' && <PatternsScreen />}
               {activeTab === 'projects' && <ProjectsScreen />}
-              {activeTab === 'search' && <SearchScreen onOpenTab={(tab) => navigate(tab)} />}
+              {activeTab === 'search' && <SearchScreen />}
             </>
           )}
         </AppShell>

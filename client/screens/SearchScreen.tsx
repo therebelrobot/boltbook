@@ -1,21 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { navigate } from '../router'
+import { routeForSearchHit } from '../searchRoute'
 import { formatStored } from '../units'
 import { useUnit } from '../unitPreference'
 import type { SearchHit } from '../../shared/model'
-import type { TabName } from '../router'
-
-const TAB_FOR_TYPE: Record<SearchHit['type'], TabName> = {
-  fabric: 'stash',
-  thread: 'stash',
-  tool: 'stash',
-  notion: 'stash',
-  pattern: 'patterns',
-  project: 'projects',
-}
 
 /** One box over everything indexed. Results do not animate — they are data (design brief §5). */
-export function SearchScreen({ onOpenTab }: { onOpenTab: (tab: TabName) => void }) {
+export function SearchScreen() {
   const { unit } = useUnit()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
@@ -59,7 +51,15 @@ export function SearchScreen({ onOpenTab }: { onOpenTab: (tab: TabName) => void 
       {hits.length > 0 && (
         <div className="card">
           {hits.map((hit) => (
-            <button type="button" className="row" key={`${hit.type}-${hit.id}`} onClick={() => onOpenTab(TAB_FOR_TYPE[hit.type])}>
+            <button
+              type="button"
+              className="row"
+              key={`${hit.type}-${hit.id}`}
+              onClick={() => {
+                const target = routeForSearchHit(hit)
+                navigate(target.name, target.id)
+              }}
+            >
               <span className="body">
                 <span className="title">{hit.title}</span>
                 <span className="meta">
