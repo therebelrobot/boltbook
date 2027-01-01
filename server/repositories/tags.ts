@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from '../database'
 import type { TaggableType, Tag } from '../../shared/model'
 import { RecordConflictError, RecordNotFoundError, RecordValidationError } from '../errors'
+import { rememberDeletion } from '../tombstones'
 
 type Row = Record<string, unknown>
 
@@ -41,7 +42,10 @@ export class TagsRepository {
     return { id, name: trimmed, usageCount: 0 }
   }
 
-  delete(id: string): void {
+  delete(id: string, nowIso: string): void {
+    const row = this.database.prepare('SELECT id FROM tag WHERE id = ?').get(id) as Row | undefined
+    if (!row) return
+    rememberDeletion(this.database, 'tag', id, nowIso)
     this.database.prepare('DELETE FROM tag WHERE id = ?').run(id)
   }
 
@@ -70,7 +74,7 @@ export class TagsRepository {
    * that half-fails would be worse than a redundant link row, which cannot
    * exist anyway (the primary key sees to it).
    */
-  merge(sourceId: string, targetId: string): Tag {
+  merge(sourceId: string, targetId: string, nowIso: string): Tag {
     if (sourceId === targetId) throw new RecordValidationError('A tag cannot be merged into itself.')
     const target = this.database.prepare('SELECT id, name FROM tag WHERE id = ?').get(targetId) as Row | undefined
     if (!target) throw new RecordNotFoundError(`No tag with id ${targetId}.`)
@@ -85,6 +89,7 @@ export class TagsRepository {
         )
         .run(targetId, sourceId)
       this.database.prepare('DELETE FROM tag_link WHERE tag_id = ?').run(sourceId)
+      rememberDeletion(this.database, 'tag', sourceId, nowIso)
       this.database.prepare('DELETE FROM tag WHERE id = ?').run(sourceId)
       this.database.exec('COMMIT')
     } catch (error) {

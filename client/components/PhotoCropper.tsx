@@ -1,38 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sheet } from './Sheet'
 import {
+  cropFromFractions,
   fitAspect,
   normalizeDegrees,
   rotatedFrameSize,
   rotatedPlacement,
   type CropRect,
+  type FrameFraction,
   type Size,
 } from '../crop'
 import { preparePhoto, type PreparedPhoto } from '../photo'
 
-/** Fractions of the rotated frame, so a window resize cannot lose the crop. */
-interface FractionRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
-
-const asFractions = (rect: CropRect, frame: Size): FractionRect => ({
+const asFractions = (rect: CropRect, frame: Size): FrameFraction => ({
   x: rect.x / frame.width,
   y: rect.y / frame.height,
   width: rect.width / frame.width,
   height: rect.height / frame.height,
 })
 
-const fromFractions = (rect: FractionRect, frame: Size): CropRect => ({
-  x: rect.x * frame.width,
-  y: rect.y * frame.height,
-  width: rect.width * frame.width,
-  height: rect.height * frame.height,
-})
-
-const clampFractions = (rect: FractionRect): FractionRect => {
+const clampFractions = (rect: FrameFraction): FrameFraction => {
   const width = Math.min(Math.max(rect.width, 0.02), 1)
   const height = Math.min(Math.max(rect.height, 0.02), 1)
   return {
@@ -47,7 +34,7 @@ type Ratio = 'free' | 'square' | 'strip'
 /** A selvedge strip and a print square are the two shapes this app actually wants. */
 const RATIOS: Record<Ratio, number | null> = { free: null, square: 1, strip: 4 }
 
-const FULL: FractionRect = { x: 0, y: 0, width: 1, height: 1 }
+const FULL: FrameFraction = { x: 0, y: 0, width: 1, height: 1 }
 const DISPLAY_MAX = 560
 
 interface PhotoCropperProps {
@@ -70,12 +57,12 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
   const [preview, setPreview] = useState<{ url: string; image: HTMLImageElement } | null>(null)
   const [rotation, setRotation] = useState(0)
   const [ratio, setRatio] = useState<Ratio>('free')
-  const [crop, setCrop] = useState<FractionRect>(FULL)
+  const [crop, setCrop] = useState<FrameFraction>(FULL)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'; x: number; y: number; start: FractionRect } | null>(null)
+  const drag = useRef<{ mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'; x: number; y: number; start: FrameFraction } | null>(null)
 
   // Decode once, at preview size, through the same path the upload uses — so a
   // HEIC from a camera roll renders here too, and EXIF orientation is applied.
@@ -154,7 +141,7 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     setRatio(next)
     const aspect = RATIOS[next]
     if (aspect === null || !frame) return
-    setCrop(asFractions(fitAspect(fromFractions(crop, frame), aspect, frame), frame))
+    setCrop(asFractions(fitAspect(cropFromFractions(crop, frame), aspect, frame), frame))
   }
 
   const pointerFraction = (event: React.PointerEvent): { x: number; y: number } => {
@@ -179,7 +166,7 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     const start = state.start
     const aspect = RATIOS[ratio]
 
-    let next: FractionRect
+    let next: FrameFraction
     if (state.mode === 'move') {
       next = clampFractions({ ...start, x: start.x + dx, y: start.y + dy })
     } else {
@@ -197,7 +184,7 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
 
     // A locked ratio is re-fitted after the drag, so "Square" stays square
     // rather than drifting when the box meets an edge.
-    if (aspect !== null) next = asFractions(fitAspect(fromFractions(next, frame), aspect, frame), frame)
+    if (aspect !== null) next = asFractions(fitAspect(cropFromFractions(next, frame), aspect, frame), frame)
     setCrop(next)
   }
 
@@ -211,7 +198,7 @@ export function PhotoCropper({ source, title = 'Frame the photo', onCancel, onSa
     setError(null)
     try {
       const prepared = await preparePhoto(source, {
-        crop: fromFractions(crop, frame),
+        cropFraction: crop,
         rotationDegrees: rotation,
       })
       await onSave(prepared)

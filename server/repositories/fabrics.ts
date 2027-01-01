@@ -321,12 +321,26 @@ export class FabricRepository {
     if (Number(countRow.n) <= 1) {
       throw new RecordConflictError('A fabric keeps at least one cut. Delete the fabric instead.')
     }
-    // What the project reserved against this cut goes with it; the allocation
-    // is the cut, and the cut is gone.
-    rememberDeletion(this.database, 'fabric_cut', cut.id, nowIso)
-    this.database.prepare('DELETE FROM project_cut WHERE cut_id = ?').run(cut.id)
-    this.database.prepare('DELETE FROM fabric_cut WHERE id = ?').run(cut.id)
-    this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+    this.database.exec('BEGIN')
+    try {
+      // What the project reserved against this cut goes with it; the allocation
+      // is the cut, and the cut is gone.
+      rememberDeletion(this.database, 'fabric_cut', cut.id, nowIso)
+      this.database.prepare('DELETE FROM project_cut WHERE cut_id = ?').run(cut.id)
+      this.database.prepare('DELETE FROM fabric_cut WHERE id = ?').run(cut.id)
+      // Close the gap the delete leaves, keeping the remaining order — the
+      // editor and the allocation labels read `position`, so a gap misnumbers them.
+      const rows = this.database
+        .prepare('SELECT id FROM fabric_cut WHERE fabric_id = ? ORDER BY position ASC, rowid ASC')
+        .all(fabricId) as Row[]
+      const update = this.database.prepare('UPDATE fabric_cut SET position = ?, updated_at = ? WHERE id = ?')
+      rows.forEach((row, position) => update.run(position, nowIso, String(row.id)))
+      this.database.prepare('UPDATE fabric SET updated_at = ? WHERE id = ?').run(nowIso, fabricId)
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
   }
 
   // ---------- swatches ----------
