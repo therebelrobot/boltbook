@@ -61,6 +61,24 @@ test('the bytes come back byte-for-byte with an immutable cache header', async (
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), PIXEL_BYTES)
 })
 
+test('a photo is private to the session, never public to a shared cache', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app)
+  const photo = await readJson<FabricPhoto>(await upload(app, fabric.id, PIXEL_BYTES))
+
+  for (const path of [
+    `/api/fabrics/${fabric.id}/photos/${photo.id}`,
+    `/api/photos/fabric/${fabric.id}/${photo.id}`,
+  ]) {
+    const response = await app.request(path)
+    assert.equal(response.status, 200, path)
+    const cacheControl = response.headers.get('cache-control') ?? ''
+    assert.match(cacheControl, /^private,/, `${path}: ${cacheControl}`)
+    assert.match(cacheControl, /immutable/, `${path}: ${cacheControl}`)
+    assert.equal(cacheControl.includes('public'), false, `${path}: ${cacheControl}`)
+  }
+})
+
 test('a second photo takes the next position', async () => {
   const app = await freshApp()
   const fabric = await makeFabric(app)

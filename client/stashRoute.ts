@@ -39,3 +39,19 @@ export function parseStashRoute(rest: readonly string[]): StashRouteFilters {
     colour,
   }
 }
+
+/**
+ * The list query for a stash kind. A fabric's role and near-colour filter are
+ * fabric questions: a thread's API `colour` is free text, so a swatch hex kept
+ * in the address while switching kinds must never narrow the thread list.
+ */
+export function stashListQuery(kind: string, filters: StashRouteFilters): string {
+  const fabric = kind === 'fabric'
+  return [
+    fabric && filters.role ? `role=${encodeURIComponent(filters.role)}` : null,
+    filters.tag ? `tag=${encodeURIComponent(filters.tag)}` : null,
+    fabric && filters.colour ? `colour=${encodeURIComponent(filters.colour)}` : null,
+  ]
+    .filter(Boolean)
+    .join('&')
+}

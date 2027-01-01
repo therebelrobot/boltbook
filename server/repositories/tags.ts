@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from '../database'
 import type { TaggableType, Tag } from '../../shared/model'
 import { RecordConflictError, RecordNotFoundError, RecordValidationError } from '../errors'
+import { rememberDeletion } from '../tombstones'
 
 type Row = Record<string, unknown>
 
@@ -41,7 +42,10 @@ export class TagsRepository {
     return { id, name: trimmed, usageCount: 0 }
   }
 
-  delete(id: string): void {
+  delete(id: string, nowIso: string): void {
+    const row = this.database.prepare('SELECT id FROM tag WHERE id = ?').get(id) as Row | undefined
+    if (!row) return
+    rememberDeletion(this.database, 'tag', id, nowIso)
     this.database.prepare('DELETE FROM tag WHERE id = ?').run(id)
   }
 
@@ -70,7 +74,7 @@ export class TagsRepository {
    * that half-fails would be worse than a redundant link row, which cannot
    * exist anyway (the primary key sees to it).
    */
-  merge(sourceId: string, targetId: string): Tag {
+  merge(sourceId: string, targetId: string, nowIso: string): Tag {
     if (sourceId === targetId) throw new RecordValidationError('A tag cannot be merged into itself.')
     const target = this.database.prepare('SELECT id, name FROM tag WHERE id = ?').get(targetId) as Row | undefined
     if (!target) throw new RecordNotFoundError(`No tag with id ${targetId}.`)
@@ -85,6 +89,7 @@ export class TagsRepository {
         )
         .run(targetId, sourceId)
       this.database.prepare('DELETE FROM tag_link WHERE tag_id = ?').run(sourceId)
+      rememberDeletion(this.database, 'tag', sourceId, nowIso)
       this.database.prepare('DELETE FROM tag WHERE id = ?').run(sourceId)
       this.database.exec('COMMIT')
     } catch (error) {
@@ -161,29 +166,30 @@ export class TagsRepository {
   searchByTag(entityType: TaggableType, tokens: readonly string[], limit: number): Array<{ entityId: string; names: string[] }> {
     if (tokens.length === 0) return []
     const conditions = tokens.map(() => 't.name LIKE ? COLLATE NOCASE').join(' OR ')
-    const parameters: string[] = tokens.map((token) => `${token}%`)
-    const entityRows = this.database
-      .prepare(
-        `SELECT l.entity_id AS entity_id
-           FROM tag_link l JOIN tag t ON t.id = l.tag_id
-          WHERE l.entity_type = ? AND (${conditions})
-          GROUP BY l.entity_id
-          ORDER BY l.entity_id
-          LIMIT ?`,
-      )
-      .all(entityType, ...parameters, limit) as Row[]
-    if (entityRows.length === 0) return []
-    const entityIds = entityRows.map((row) => String(row.entity_id))
-    const nameRows = this.database
+    const parameters: string[] = tokens.map((token) => `%${token}%`)
+    const rows = this.database
       .prepare(
         `SELECT l.entity_id AS entity_id, t.name AS name
            FROM tag_link l JOIN tag t ON t.id = l.tag_id
-          WHERE l.entity_type = ? AND l.entity_id IN (${placeholders(entityIds.length)}) AND (${conditions})
+          WHERE l.entity_type = ? AND (${conditions})
           ORDER BY l.entity_id, t.name ASC`,
       )
-      .all(entityType, ...entityIds, ...parameters) as Row[]
-    const namesById = new Map<string, string[]>(entityIds.map((id) => [id, []]))
-    for (const row of nameRows) namesById.get(String(row.entity_id))?.push(String(row.name))
-    return entityIds.map((entityId) => ({ entityId, names: namesById.get(entityId) ?? [] }))
+      .all(entityType, ...parameters) as Row[]
+    const loweredTokens = tokens.map((token) => token.toLowerCase())
+    const matchesTag = (name: string): boolean =>
+      (name.match(/[\p{L}\p{N}]+/gu) ?? []).some((word) => {
+        const lowered = word.toLowerCase()
+        return loweredTokens.some((token) => lowered.startsWith(token))
+      })
+    const namesById = new Map<string, string[]>()
+    for (const row of rows) {
+      const name = String(row.name)
+      if (!matchesTag(name)) continue
+      const entityId = String(row.entity_id)
+      const names = namesById.get(entityId)
+      if (names) names.push(name)
+      else namesById.set(entityId, [name])
+    }
+    return [...namesById.entries()].slice(0, limit).map(([entityId, names]) => ({ entityId, names }))
   }
 }

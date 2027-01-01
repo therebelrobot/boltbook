@@ -12,12 +12,15 @@
  */
 
 import {
+  cropFromFractions,
   cropScale,
   normalizeTurns,
   rotatedFrameSize,
   rotatedPlacement,
   type CropRect,
+  type FrameFraction,
   type QuarterTurns,
+  type Size,
 } from './crop'
 
 export interface PreparedPhoto {
@@ -29,12 +32,27 @@ export interface PreparedPhoto {
 /** Crop and rotation are applied in the *same* re-encode as the downscale. */
 export interface PreparePhotoOptions {
   crop?: CropRect | null
+  /**
+   * Crop as fractions of the turned source frame. Use this when the box came
+   * from a downscaled preview, whose pixels are not source pixels.
+   */
+  cropFraction?: FrameFraction | null
   /** Clockwise quarter turns; kept for callers that think in 90° steps. */
   turns?: QuarterTurns
   /** An additional clockwise angle in degrees, on top of `turns`. */
   rotationDegrees?: number
   maximumEdge?: number
   quality?: number
+}
+
+/** Resolve an explicit source-pixel crop or a frame-relative one. */
+export function resolvePhotoCrop(
+  options: Pick<PreparePhotoOptions, 'crop' | 'cropFraction'>,
+  frame: Size,
+): CropRect {
+  if (options.crop) return options.crop
+  if (options.cropFraction) return cropFromFractions(options.cropFraction, frame)
+  return { x: 0, y: 0, width: frame.width, height: frame.height }
 }
 
 interface DecodedImage {
@@ -93,7 +111,7 @@ export async function preparePhoto(file: Blob, options: PreparePhotoOptions = {}
   const decoded = await decodeImage(file)
   try {
     const frame = rotatedFrameSize(decoded.width, decoded.height, rotation)
-    const crop = options.crop ?? { x: 0, y: 0, width: frame.width, height: frame.height }
+    const crop = resolvePhotoCrop(options, frame)
     const scale = cropScale(crop, maximumEdge)
     const widthPx = Math.max(1, Math.round(crop.width * scale))
     const heightPx = Math.max(1, Math.round(crop.height * scale))
