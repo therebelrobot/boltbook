@@ -1137,8 +1137,10 @@ export function createApplication(dependencies: ApplicationDependencies) {
     return context.json(readAiSettings(database))
   })
 
+  const aiEnabled = (): boolean => readSetting(database, AI_ENABLED_SETTING) === 'true'
+
   app.post('/api/ai/suggest', async (context) => {
-    if (readAiSettings(database).enabled !== true) {
+    if (!aiEnabled()) {
       throw new RecordNotFoundError('No such endpoint.')
     }
     const body = await readJsonBody(
@@ -1161,7 +1163,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
 
   // The same switch, key and disclosure rule, for a pattern PDF's instructions.
   app.post('/api/ai/steps', async (context) => {
-    if (readAiSettings(database).enabled !== true) {
+    if (!aiEnabled()) {
       throw new RecordNotFoundError('No such endpoint.')
     }
     const body = await readJsonBody(
@@ -1244,6 +1246,7 @@ export function createApplication(dependencies: ApplicationDependencies) {
     if (error instanceof RecordNotFoundError) return context.json({ error: 'not_found', message: error.message }, 404)
     if (error instanceof RecordConflictError) return context.json({ error: 'conflict', message: error.message }, 409)
     if (error instanceof RecordValidationError) return context.json({ error: 'invalid_request', message: error.message }, 400)
+    if (error instanceof AiError) return context.json({ error: 'invalid_request', message: error.message }, 400)
     if (error instanceof z.ZodError) {
       return context.json({ error: 'invalid_request', message: 'Some fields are missing or invalid.', issues: error.issues }, 400)
     }
