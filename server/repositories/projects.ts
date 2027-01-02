@@ -267,7 +267,7 @@ export class ProjectRepository {
       'UPDATE fabric_cut SET length_mm = MAX(0, length_mm - ?), updated_at = ? WHERE id = ? AND length_mm IS NOT NULL',
     )
     for (const row of fabricRows) {
-      if (row.length_mm_used !== null && row.length_mm_used !== undefined) {
+      if (row.length_mm_used !== null && row.length_mm_used !== undefined && Number(row.length_mm_used) > 0) {
         const result = decrementCut.run(Number(row.length_mm_used), nowIso, String(row.cut_id))
         if (Number(result.changes) > 0) consumedSomething = true
       }
@@ -280,7 +280,7 @@ export class ProjectRepository {
       'UPDATE thread SET length_m = MAX(0, length_m - ?) WHERE id = ? AND length_m IS NOT NULL',
     )
     for (const row of threadRows) {
-      if (row.length_m_used !== null && row.length_m_used !== undefined) {
+      if (row.length_m_used !== null && row.length_m_used !== undefined && Number(row.length_m_used) > 0) {
         const result = decrementThread.run(Number(row.length_m_used), String(row.thread_id))
         if (Number(result.changes) > 0) consumedSomething = true
       }
@@ -293,7 +293,7 @@ export class ProjectRepository {
       'UPDATE notion SET quantity = MAX(0, quantity - ?) WHERE id = ? AND quantity IS NOT NULL',
     )
     for (const row of notionRows) {
-      if (row.quantity_used !== null && row.quantity_used !== undefined) {
+      if (row.quantity_used !== null && row.quantity_used !== undefined && Number(row.quantity_used) > 0) {
         const result = decrementNotion.run(Number(row.quantity_used), String(row.notion_id))
         if (Number(result.changes) > 0) consumedSomething = true
       }

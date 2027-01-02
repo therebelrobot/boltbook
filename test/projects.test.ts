@@ -453,6 +453,48 @@ test('a done project with only unknown amounts is consumed when an amount is app
   )
 })
 
+test('a done project with only zero amounts is consumed when a real amount is applied later', async () => {
+  const app = await freshApp()
+  const fabric = await makeFabric(app, { lengthMm: 2000 })
+  const thread = await readJson<{ id: string }>(await app.request('/api/threads', json({ name: 'Mara 120', lengthM: 100 })))
+  const notion = await readJson<{ id: string }>(await app.request('/api/notions', json({ name: 'Buttons', quantity: 6 })))
+  const project = await makeProject(app, { title: 'Zero then real', status: 'done' })
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 0 }],
+      threads: [{ threadId: thread.id, lengthMUsed: 0 }],
+      notions: [{ notionId: notion.id, quantityUsed: 0 }],
+    }),
+  )
+  assert.equal((await readJson<Project>(await app.request(`/api/projects/${project.id}`))).consumed, false)
+  assert.equal(
+    (await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))).cuts[0]!
+      .lengthMm,
+    2000,
+  )
+  assert.equal((await readJson<{ lengthM: number }>(await app.request(`/api/threads/${thread.id}`))).lengthM, 100)
+  assert.equal((await readJson<{ quantity: number }>(await app.request(`/api/notions/${notion.id}`))).quantity, 6)
+
+  await app.request(
+    `/api/projects/${project.id}/allocations`,
+    allocationsBody({
+      fabrics: [{ cutId: fabric.cutId, lengthMmUsed: 1500 }],
+      threads: [{ threadId: thread.id, lengthMUsed: 30 }],
+      notions: [{ notionId: notion.id, quantityUsed: 4 }],
+    }),
+  )
+  assert.equal((await readJson<Project>(await app.request(`/api/projects/${project.id}`))).consumed, true)
+  assert.equal(
+    (await readJson<{ cuts: Array<{ lengthMm: number | null }> }>(await app.request(`/api/fabrics/${fabric.id}`))).cuts[0]!
+      .lengthMm,
+    500,
+  )
+  assert.equal((await readJson<{ lengthM: number }>(await app.request(`/api/threads/${thread.id}`))).lengthM, 70)
+  assert.equal((await readJson<{ quantity: number }>(await app.request(`/api/notions/${notion.id}`))).quantity, 2)
+})
+
 test('consuming a project leaves unmeasured stash amounts unknown, not zero', async () => {
   const app = await freshApp()
   const fabric = await fabricWithCut(app, { name: 'Unmeasured linen' })
