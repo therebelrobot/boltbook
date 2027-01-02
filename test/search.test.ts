@@ -171,6 +171,31 @@ test('search matches any word of a multi-word tag, as a prefix, not mid-word', a
   assert.deepEqual(midWord, [])
 })
 
+test('a multi-word search requires every token to match the tags, not just one', async () => {
+  const app = await freshApp()
+  await app.request('/api/fabrics', json({ name: 'Plain linen', tags: ['light blue'] }))
+  await app.request('/api/fabrics', json({ name: 'Plain cotton', tags: ['green'] }))
+  await app.request('/api/fabrics', json({ name: 'Plain silk', tags: ['light green'] }))
+  await app.request('/api/fabrics', json({ name: 'Plain wool', tags: ['light', 'green'] }))
+
+  // Only the tags that cover both words match; a tag with one of them is not
+  // enough, however well the other word matches.
+  const bothWords = await readJson<Hit[]>(await app.request('/api/search?q=light%20green'))
+  assert.deepEqual(
+    bothWords.map((h) => [h.title, h.snippet]).sort(),
+    [
+      ['Plain silk', 'tags: light green'],
+      ['Plain wool', 'tags: green, light'],
+    ],
+  )
+
+  const otherPhrase = await readJson<Hit[]>(await app.request('/api/search?q=light%20blue'))
+  assert.deepEqual(
+    otherPhrase.map((h) => [h.title, h.snippet]),
+    [['Plain linen', 'tags: light blue']],
+  )
+})
+
 test('search stays under the one-second bar at 100+ records', async () => {
   const app = await freshApp()
   for (let index = 0; index < 110; index += 1) {

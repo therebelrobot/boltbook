@@ -160,8 +160,10 @@ export class TagsRepository {
   }
 
   /**
-   * Entities whose tags match any of the tokens, with the matched tag names.
-   * Used to widen a text search: FTS covers the fields, this covers the labels.
+   * Entities whose tags match every token, with the matched tag names. A token
+   * matches when it prefixes a word in one of the entity's tags, and the
+   * tokens are combined with AND as they are in the FTS pass. Used to widen a
+   * text search: FTS covers the fields, this covers the labels.
    */
   searchByTag(entityType: TaggableType, tokens: readonly string[], limit: number): Array<{ entityId: string; names: string[] }> {
     if (tokens.length === 0) return []
@@ -176,20 +178,31 @@ export class TagsRepository {
       )
       .all(entityType, ...parameters) as Row[]
     const loweredTokens = tokens.map((token) => token.toLowerCase())
-    const matchesTag = (name: string): boolean =>
-      (name.match(/[\p{L}\p{N}]+/gu) ?? []).some((word) => {
-        const lowered = word.toLowerCase()
-        return loweredTokens.some((token) => lowered.startsWith(token))
-      })
+    const wordsOf = (name: string): string[] =>
+      (name.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.toLowerCase())
+    const matchesToken = (words: readonly string[], token: string): boolean =>
+      words.some((word) => word.startsWith(token))
     const namesById = new Map<string, string[]>()
+    const wordsById = new Map<string, Set<string>>()
     for (const row of rows) {
       const name = String(row.name)
-      if (!matchesTag(name)) continue
+      const words = wordsOf(name)
+      if (!loweredTokens.some((token) => matchesToken(words, token))) continue
       const entityId = String(row.entity_id)
       const names = namesById.get(entityId)
       if (names) names.push(name)
       else namesById.set(entityId, [name])
+      const entityWords = wordsById.get(entityId) ?? new Set<string>()
+      for (const word of words) entityWords.add(word)
+      wordsById.set(entityId, entityWords)
     }
-    return [...namesById.entries()].slice(0, limit).map(([entityId, names]) => ({ entityId, names }))
+    const matches: Array<{ entityId: string; names: string[] }> = []
+    for (const [entityId, names] of namesById) {
+      const words = [...(wordsById.get(entityId) ?? [])]
+      if (!loweredTokens.every((token) => matchesToken(words, token))) continue
+      matches.push({ entityId, names })
+      if (matches.length >= limit) break
+    }
+    return matches
   }
 }
